@@ -11,6 +11,8 @@ from bank_thermometer.config.settings import get_settings
 
 def get_database_url() -> str:
     s = get_settings()
+    if s.get("db_url"):
+        return s["db_url"]
     return (
         f"postgresql+psycopg2://{s['db_user']}:{s['db_password']}"
         f"@{s['db_host']}:{s['db_port']}/{s['db_name']}"
@@ -18,7 +20,11 @@ def get_database_url() -> str:
 
 
 def get_engine() -> Engine:
-    return create_engine(get_database_url(), pool_pre_ping=True, future=True)
+    url = get_database_url()
+    kwargs: dict = {"pool_pre_ping": True, "future": True}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
+    return create_engine(url, **kwargs)
 
 
 def get_session_factory(engine: Engine | None = None) -> sessionmaker:

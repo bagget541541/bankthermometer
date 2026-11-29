@@ -9,16 +9,17 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Date,
     DateTime,
     Index,
+    Integer,
     Numeric,
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -28,7 +29,9 @@ class Base(DeclarativeBase):
 
 class BankUniverse(Base):
     __tablename__ = "bank_universe"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10), unique=True)
     stock_name: Mapped[str] = mapped_column(String(50))
     bank_type: Mapped[str] = mapped_column(String(30))
@@ -40,7 +43,9 @@ class BankUniverse(Base):
 
 class DailyPrice(Base):
     __tablename__ = "daily_price"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     trade_date: Mapped[datetime] = mapped_column(Date)
     open_price: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
@@ -60,7 +65,9 @@ class DailyPrice(Base):
 
 class Valuation(Base):
     __tablename__ = "valuation"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     trade_date: Mapped[datetime] = mapped_column(Date)
     pb: Mapped[float | None] = mapped_column(Numeric(12, 6), nullable=True)
@@ -75,7 +82,9 @@ class Valuation(Base):
 
 class FinancialReport(Base):
     __tablename__ = "financial_report"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     report_period: Mapped[datetime] = mapped_column(Date)
     announcement_date: Mapped[datetime] = mapped_column(Date)
@@ -99,7 +108,9 @@ class FinancialReport(Base):
 
 class BankIndicators(Base):
     __tablename__ = "bank_indicators"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     report_period: Mapped[datetime] = mapped_column(Date)
     announcement_date: Mapped[datetime] = mapped_column(Date)
@@ -119,7 +130,9 @@ class BankIndicators(Base):
 
 class DividendHistory(Base):
     __tablename__ = "dividend_history"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     fiscal_year: Mapped[int] = mapped_column(Numeric(5))
     dividend_per_share: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
@@ -137,7 +150,9 @@ class DividendHistory(Base):
 
 class MacroIndicators(Base):
     __tablename__ = "macro_indicators"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     indicator_code: Mapped[str] = mapped_column(String(50))
     observation_date: Mapped[datetime] = mapped_column(Date)
     release_date: Mapped[datetime | None] = mapped_column(Date, nullable=True)
@@ -150,7 +165,9 @@ class MacroIndicators(Base):
 
 class IndicatorResults(Base):
     __tablename__ = "indicator_results"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     indicator_code: Mapped[str] = mapped_column(String(50))
     observation_date: Mapped[datetime] = mapped_column(Date)
@@ -166,7 +183,9 @@ class IndicatorResults(Base):
 
 class BankScore(Base):
     __tablename__ = "bank_score"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     score_date: Mapped[datetime] = mapped_column(Date)
     valuation_score: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
@@ -186,7 +205,9 @@ class BankScore(Base):
 
 class InvestmentSignal(Base):
     __tablename__ = "investment_signal"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     stock_code: Mapped[str] = mapped_column(String(10))
     signal_date: Mapped[datetime] = mapped_column(Date)
     total_score: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
@@ -195,19 +216,21 @@ class InvestmentSignal(Base):
     suggested_position_min: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     suggested_position_max: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     risk_level: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    reasons: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    risks: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    invalidation_conditions: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    reasons: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    risks: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    invalidation_conditions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     model_version: Mapped[str | None] = mapped_column(String(30), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
 
 class ModelConfig(Base):
     __tablename__ = "model_config"
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     model_version: Mapped[str] = mapped_column(String(30))
     config_type: Mapped[str] = mapped_column(String(50))
-    config_json: Mapped[dict] = mapped_column(JSONB)
+    config_json: Mapped[dict] = mapped_column(JSON)
     effective_date: Mapped[datetime] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(20), default="DRAFT")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)

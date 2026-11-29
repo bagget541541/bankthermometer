@@ -18,25 +18,39 @@
 
 ## 快速开始
 
+### 最小 MVP 验证（SQLite，免装 PostgreSQL）
+
 ```bash
-# 1. 安装依赖
 pip install -e ".[dev]"
 
-# 2. 配置环境变量（数据库连接等）
+# 1. 初始化表结构 + 研究池（SQLite 回退，无需数据库服务）
+DB_URL=sqlite:///dev.db python scripts/init_db.py
+
+# 2. 导入 4 家试点银行近5年行情与估值（AKShare 实时接口）
+DB_URL=sqlite:///dev.db python scripts/import_history.py
+
+# 3. 计算评分并生成投资建议
+DB_URL=sqlite:///dev.db python scripts/calculate_scores.py
+
+# 4. 启动应用
+DB_URL=sqlite:///dev.db streamlit run app/main.py
+```
+
+> Windows PowerShell 下环境变量用 `$env:DB_URL="sqlite:///dev.db"` 设置。
+
+### 完整部署（PostgreSQL）
+
+```bash
+pip install -e ".[dev]"
+
+# 环境变量
 cp .env.example .env
 
-# 3. 启动 PostgreSQL（或使用 docker compose up -d db）
-# 4. 初始化数据库
+# 数据库
+docker compose up -d db
+
+# 初始化数据库
 python scripts/init_db.py
-
-# 5. 导入历史数据
-python scripts/import_history.py
-
-# 6. 计算评分
-python scripts/calculate_scores.py
-
-# 7. 启动应用
-streamlit run app/main.py
 ```
 
 ## 项目结构

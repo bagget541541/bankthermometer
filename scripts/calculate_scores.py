@@ -1,34 +1,169 @@
-"""计算研究池评分并生成投资建议（读取库内数据，写入 bank_score / investment_signal）。
+"""计算研究池评分并生成投资建议（最小 MVP：估值 + 股息两维度）。
 
-用法：python scripts/calculate_scores.py [--as-of 2026-11-28]
+用法：
+    python scripts/calculate_scores.py                 # 评分到最新数据日
+    python scripts/calculate_scores.py --as-of 2026-11-28
 """
 
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import argparse  # noqa: E402
 
+from sqlalchemy import select  # noqa: E402
+
 from bank_thermometer.config.loader import load_banks, model_version  # noqa: E402
+from bank_thermometer.decision.signal_engine import generate_signal  # noqa: E402
+from bank_thermometer.domain.enums import RiskLevel  # noqa: E402
+from bank_thermometer.indicators.base import percentile_of  # noqa: E402
+from bank_thermometer.processors.quality_checker import compute_completeness  # noqa: E402
+from bank_thermometer.repositories import connection  # noqa: E402
+from bank_thermometer.repositories.models import (  # noqa: E402
+    BankScore,
+    InvestmentSignal,
+    Valuation,
+)
+from bank_thermometer.scoring.risk_engine import check_risk  # noqa: E402
+from bank_thermometer.scoring.scorer import (  # noqa: E402
+    dimension_score,
+    status_from_score,
+)
 from bank_thermometer.utils.logger import get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 
+# MVP 维度权重：估值 25 / 股息 20，其余维度待银行经营指标入库后启用
+VALUATION_WEIGHTS = {"PB_PERCENTILE_5Y": 25.0}
+DIVIDEND_WEIGHTS = {"DIVIDEND_YIELD_TTM": 20.0}
+
+
+def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
+    vals = session.execute(
+        select(Valuation)
+        .where(Valuation.stock_code == stock_code, Valuation.trade_date <= as_of)
+        .order_by(Valuation.trade_date.asc())
+    ).scalars().all()
+    if not vals:
+        logger.warning("%s 无估值数据，跳过", stock_code)
+        return None
+    window = [v for v in vals if v.trade_date >= as_of - timedelta(days=365 * 5)]
+    pb_values = [float(v.pb) for v in window if v.pb is not None]
+    dy_values = [float(v.dividend_yield) for v in window if v.dividend_yield is not None]
+    latest = vals[-1]
+    current_pb = float(latest.pb) if latest.pb is not None else None
+    current_dy = float(latest.dividend_yield) if latest.dividend_yield is not None else None
+
+    pb_pct = percentile_of(pb_values[:-1], current_pb) if current_pb is not None and pb_values else None
+    dy_pct = percentile_of(dy_values[:-1], current_dy) if current_dy is not None and dy_values else None
+
+    val_scores = {"PB_PERCENTILE_5Y": (1 - pb_pct) * 100 if pb_pct is not None else None}
+    div_scores = {"DIVIDEND_YIELD_TTM": dy_pct * 100 if dy_pct is not None else None}
+
+    val_score, val_ratio = dimension_score(val_scores, VALUATION_WEIGHTS)
+    div_score, div_ratio = dimension_score(div_scores, DIVIDEND_WEIGHTS)
+    dimension = {
+        "valuation": val_score,
+        "dividend": div_score,
+        "fundamental": None,
+        "asset_quality": None,
+        "market_cycle": None,
+    }
+    total = round(sum(v for v in dimension.values() if v is not None), 2)
+
+    completeness = compute_completeness(
+        {"PB": current_pb, "DIVIDEND_YIELD": current_dy, "ROE": None, "NPL_RATIO": None}, stock_code
+    )
+    risk_level, _ = check_risk(npl_ratio=None, critical_missing=True)
+    # MVP 阶段经营指标未入库，完整度按可得指标重算
+    completeness_pct = 2 / 4  # 估值+股息可得 / MVP应采指标
+
+    signal = generate_signal(stock_code, as_of, total, RiskLevel.WATCH)
+    return {
+        "dimension": dimension,
+        "total": total,
+        "status": status_from_score(total),
+        "completeness": completeness_pct,
+        "risk_level": risk_level,
+        "signal": signal,
+        "pb_percentile": pb_pct,
+    }
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--as-of", type=str, default=None, help="历史评分日期 YYYY-MM-DD")
+    parser.add_argument("--as-of", type=str, default=None, help="评分日期 YYYY-MM-DD")
     args = parser.parse_args()
     as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
 
     banks = load_banks()["banks"]
-    logger.info("开始评分：%d 家银行，评分日 %s，模型版本 %s",
-                len(banks), as_of, model_version())
-    # 完整评分流程（指标计算 → 完整度检查 → 风险检查 → 维度评分 → 建议生成）
-    # 依赖 Sprint2 数据入库后运行；数据缺失时跳过该银行并记录日志。
-    logger.warning("评分流水线需在历史数据入库后执行（scripts/import_history.py）")
+    version = model_version()
+    logger.info("开始评分：%d 家银行，评分日 %s，模型版本 %s", len(banks), as_of, version)
+
+    with connection.session_scope() as session:
+        for b in banks:
+            code = b["stock_code"]
+            try:
+                result = calculate_for_stock(session, code, as_of)
+            except Exception as e:
+                logger.error("%s 评分失败：%s", code, e)
+                continue
+            if result is None:
+                continue
+            dim = result["dimension"]
+            exists = (
+                session.query(BankScore)
+                .filter(
+                    BankScore.stock_code == code,
+                    BankScore.score_date == as_of,
+                    BankScore.model_version == version,
+                )
+                .one_or_none()
+            )
+            if exists:
+                continue
+            session.add(
+                BankScore(
+                    stock_code=code,
+                    score_date=as_of,
+                    valuation_score=dim["valuation"],
+                    dividend_score=dim["dividend"],
+                    fundamental_score=dim["fundamental"],
+                    asset_quality_score=dim["asset_quality"],
+                    market_cycle_score=dim["market_cycle"],
+                    total_score=result["total"],
+                    data_completeness=result["completeness"],
+                    risk_level=result["risk_level"].value,
+                    model_version=version,
+                )
+            )
+            sig = result["signal"]
+            session.add(
+                InvestmentSignal(
+                    stock_code=code,
+                    signal_date=as_of,
+                    total_score=result["total"],
+                    investment_status=result["status"],
+                    recommended_action=sig["recommended_action"],
+                    suggested_position_min=sig["position_min"],
+                    suggested_position_max=sig["position_max"],
+                    risk_level=sig["risk_level"],
+                    reasons=sig["reasons"],
+                    risks=sig["risks"],
+                    invalidation_conditions=sig["invalidation_conditions"],
+                    model_version=version,
+                )
+            )
+            logger.info(
+                "%s 综合评分 %.1f（PB分位 %.2f）→ %s",
+                b.get("stock_name", code),
+                result["total"],
+                result["pb_percentile"] if result["pb_percentile"] is not None else -1,
+                sig["recommended_action"],
+            )
+    print("评分完成。")
 
 
 if __name__ == "__main__":

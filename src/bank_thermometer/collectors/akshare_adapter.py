@@ -26,7 +26,8 @@ class AkshareAdapter:
         self, stock_code: str, start_date: date, end_date: date
     ) -> pd.DataFrame:
         try:
-            df = self._ak.stock_zh_a_hist(
+            # AKShare 1.20.46 起 stock_zh_a_hist 更名为 stock_zh_a_hist_em
+            df = self._ak.stock_zh_a_hist_em(
                 symbol=stock_code,
                 period="daily",
                 start_date=start_date.strftime("%Y%m%d"),
@@ -38,11 +39,27 @@ class AkshareAdapter:
             raise CollectorError(f"AKShare 行情采集失败 {stock_code}: {e}") from e
 
     def get_valuation(
-        self, stock_code: str, start_date: date, end_date: date
+        self, stock_code: str, start_date: date | None = None, end_date: date | None = None
     ) -> pd.DataFrame:
+        """百度个股估值：市净率必取；股息率指标部分代码不可用，失败置空列。
+
+        全历史返回，日期过滤在入库侧完成。
+        """
         try:
-            # 个股历史估值指标（接口名以安装版本为准，需在数据核验时确认）
-            df = self._ak.stock_a_indicator_lg(symbol=stock_code)
+            pb = self._ak.stock_zh_valuation_baidu(
+                symbol=stock_code, indicator="市净率", period="全部"
+            )
+            df = pb.rename(columns={"value": "pb", "date": "trade_date"})
+            try:
+                dy = self._ak.stock_zh_valuation_baidu(
+                    symbol=stock_code, indicator="股息率", period="全部"
+                )
+                df = pd.merge(df, dy.rename(columns={"value": "dividend_yield",
+                                                   "date": "trade_date"}),
+                              on="trade_date", how="left")
+            except Exception:
+                logger.warning("股息率指标不可用 %s，置空列", stock_code)
+                df["dividend_yield"] = None
             return df
         except Exception as e:
             raise CollectorError(f"AKShare 估值采集失败 {stock_code}: {e}") from e

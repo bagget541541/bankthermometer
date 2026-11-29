@@ -9,4 +9,6 @@ def get_settings() -> dict:
         "db_name": os.getenv("DB_NAME", "bank_thermometer"),
         "db_user": os.getenv("DB_USER", "bank_app"),
         "db_password": os.getenv("DB_PASSWORD", ""),
+        # 完整连接串优先（便于 SQLite 回退验证），如 sqlite:///dev.db
+        "db_url": os.getenv("DB_URL", ""),
     }
