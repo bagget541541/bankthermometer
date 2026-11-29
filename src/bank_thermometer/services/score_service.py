@@ -5,8 +5,9 @@ from bank_thermometer.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-def get_thermometer_table() -> list[dict]:
+def get_thermometer_table() -> "pd.DataFrame":
     try:
+        import pandas as pd
         from sqlalchemy import func, select
 
         from bank_thermometer.domain.enums import action_label
@@ -41,7 +42,7 @@ def get_thermometer_table() -> list[dict]:
                 )
             ).scalars().all()
             sig_map = {s.stock_code: s for s in signals}
-            return [
+            return pd.DataFrame([
                 {
                     "代码": r.BankScore.stock_code,
                     "名称": r.BankUniverse.stock_name,
@@ -58,7 +59,9 @@ def get_thermometer_table() -> list[dict]:
                     "数据完整度": f"{float(r.BankScore.data_completeness or 0):.0%}",
                 }
                 for r in rows
-            ]
+            ])
     except Exception as e:
         logger.warning("温度计数据不可用：%s", e)
-        return []
+        import pandas as pd
+
+        return pd.DataFrame()

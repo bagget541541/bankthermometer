@@ -14,7 +14,7 @@ st.title("🧭 数据质量与模型配置")
 
 summary = get_quality_summary()
 st.subheader("数据更新状态")
-st.dataframe(summary, use_container_width=True, hide_index=True)
+st.dataframe(summary, width="stretch", hide_index=True)
 
 st.subheader("当前模型配置")
 st.write("模型版本：", load_scoring().get("model_version"))

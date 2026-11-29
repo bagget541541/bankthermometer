@@ -30,5 +30,5 @@ if st.button("计算三种情景"):
         target_pb=target_pb,
         dividend_per_share=dividend,
     )
-    st.dataframe(result, use_container_width=True, hide_index=True)
+    st.dataframe(result, width="stretch", hide_index=True)
     st.caption("总收益率 =（目标价 − 买入价 + 分红）/ 买入价；年化按持有期折算。")

@@ -45,12 +45,12 @@ if sig:
 st.subheader("估值分析")
 pb_fig = detail.get("pb_chart")
 if pb_fig is not None:
-    st.plotly_chart(pb_fig, use_container_width=True)
+    st.plotly_chart(pb_fig, width="stretch")
 st.write("PB历史分位：", detail.get("pb_percentile", "—"))
 
 st.subheader("股息分析")
 st.write("历年每股现金分红：", detail.get("dividends", "—"))
 
 st.subheader("基本面与风险")
-st.dataframe(detail.get("fundamentals"), use_container_width=True, hide_index=True)
+st.dataframe(detail.get("fundamentals"), width="stretch", hide_index=True)
 st.caption("以上为模型分析意见，不构成投资建议。")

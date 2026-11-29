@@ -31,7 +31,7 @@ if overview["latest_scores"]:
     st.subheader("综合评分排名")
     st.dataframe(
         overview["latest_scores"],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 else:
