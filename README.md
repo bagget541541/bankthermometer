@@ -16,7 +16,12 @@
 - 调度：APScheduler
 - 测试：Pytest
 
-## 快速开始
+## 快速开始（Windows 一键脚本）
+
+- `启动应用.bat`：启动 Streamlit 应用（浏览器访问 http://localhost:8501）
+- `每日更新.bat`：更新当日行情与估值数据，并重新计算评分
+
+两个脚本均使用 SQLite 模式（dev.db），双击即可运行。
 
 ### 最小 MVP 验证（SQLite，免装 PostgreSQL）
 
