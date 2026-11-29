@@ -57,7 +57,12 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     dy_values = [float(v.dividend_yield) for v in window if v.dividend_yield is not None]
     latest = vals[-1]
     current_pb = float(latest.pb) if latest.pb is not None else None
-    current_dy = float(latest.dividend_yield) if latest.dividend_yield is not None else None
+    # 最新估值行可能无股息率（如非交易日的估值行），回退到最近一条有股息率的行
+    current_dy = None
+    for v in reversed(vals):
+        if v.dividend_yield is not None:
+            current_dy = float(v.dividend_yield)
+            break
 
     pb_pct = percentile_of(pb_values[:-1], current_pb) if current_pb is not None and pb_values else None
     dy_pct = percentile_of(dy_values[:-1], current_dy) if current_dy is not None and dy_values else None

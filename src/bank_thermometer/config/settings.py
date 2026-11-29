@@ -1,4 +1,10 @@
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# 自动加载项目根目录 .env（含 TUSHARE_TOKEN 等，不入库）
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 
 def get_settings() -> dict:

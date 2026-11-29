@@ -1,10 +1,26 @@
-"""Tushare 适配器骨架：按接口权限决定是否启用。"""
+"""Tushare 适配器（补充数据源）。
 
+免费 token 可用接口（实测 2026-11-29）：
+- dividend 分红（含除权除息日、实施进度）
+- daily_basic 每日指标（pb/pe_ttm/dv_ttm 股息率TTM）
+- trade_cal 交易日历、cn_gdp 等宏观
+
+无权限接口：fina_indicator / income / balancesheet（需更高积分）。
+注意：api.waditu.com 为国内直连，必须绕过本机代理。
+"""
+
+import os
 from datetime import date
 
 import pandas as pd
 
 from bank_thermometer.domain.exceptions import CollectorError
+
+
+def _disable_proxy() -> None:
+    os.environ["NO_PROXY"] = "*"
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        os.environ.pop(k, None)
 
 
 class TushareAdapter:
@@ -13,6 +29,7 @@ class TushareAdapter:
     def __init__(self, token: str) -> None:
         if not token:
             raise CollectorError("Tushare 未配置 TUSHARE_TOKEN")
+        _disable_proxy()
         import tushare as ts
 
         ts.set_token(token)
@@ -33,20 +50,29 @@ class TushareAdapter:
     def get_valuation(
         self, stock_code: str, start_date: date, end_date: date
     ) -> pd.DataFrame:
+        """每日基本指标：pb / pe_ttm / dv_ttm(股息率TTM, %)。"""
         try:
-            return self._pro.daily_basic(
+            df = self._pro.daily_basic(
                 ts_code=self._to_ts_code(stock_code),
                 start_date=start_date.strftime("%Y%m%d"),
                 end_date=end_date.strftime("%Y%m%d"),
+                fields="ts_code,trade_date,pb,pe_ttm,dv_ttm",
             )
+            df = df.rename(columns={"dv_ttm": "dividend_yield"})
+            # dv_ttm 为百分数口径，统一转小数
+            if "dividend_yield" in df.columns:
+                df["dividend_yield"] = pd.to_numeric(df["dividend_yield"], errors="coerce") / 100.0
+            return df
         except Exception as e:
             raise CollectorError(f"Tushare 估值采集失败 {stock_code}: {e}") from e
 
-    def get_financial_report(self, stock_code: str) -> pd.DataFrame:
-        raise NotImplementedError("按接口权限补充实现")
+    def get_financial_report(self, stock_code: str, start_year: str = "2020") -> pd.DataFrame:
+        raise CollectorError(
+            "fina_indicator/income 需更高积分权限，财务指标请用 AKShare 适配器"
+        )
 
     def get_bank_indicators(self, stock_code: str) -> pd.DataFrame:
-        raise NotImplementedError("按接口权限补充实现")
+        raise CollectorError("银行专属经营指标需更高积分权限，待人工导入或升级积分")
 
     def get_dividend_history(self, stock_code: str) -> pd.DataFrame:
         try:

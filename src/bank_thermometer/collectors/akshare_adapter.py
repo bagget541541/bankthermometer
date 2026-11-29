@@ -81,7 +81,8 @@ class AkshareAdapter:
 
     def get_dividend_history(self, stock_code: str) -> pd.DataFrame:
         try:
-            df = self._ak.stock_fhps_detail(symbol=stock_code)
+            # AKShare 更名：stock_fhps_detail → stock_fhps_detail_em
+            df = self._ak.stock_fhps_detail_em(symbol=stock_code)
             return df
         except Exception as e:
             raise CollectorError(f"AKShare 分红采集失败 {stock_code}: {e}") from e

@@ -6,6 +6,7 @@
 """
 
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -81,11 +82,100 @@ def _num(value) -> float | None:
     return float(value)
 
 
+def import_tushare_dividend(stock_code: str) -> tuple[int, int]:
+    """Tushare 补充：分红历史 + 每日股息率回填（免费 token 可用接口）。
+
+    返回 (分红新增条数, 股息率回填条数)。
+    """
+    import os
+
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        os.environ.pop(k, None)
+    os.environ["NO_PROXY"] = "*"
+    token = os.getenv("TUSHARE_TOKEN", "")
+    if not token:
+        logger.warning("未配置 TUSHARE_TOKEN，跳过 Tushare 补充采集 %s", stock_code)
+        return 0, 0
+
+    from bank_thermometer.collectors.tushare_adapter import TushareAdapter
+    from bank_thermometer.repositories.models import DividendHistory, Valuation
+
+    adapter = TushareAdapter(token)
+
+    # 分红历史：免费频次 1次/小时，失败不阻塞股息率回填，下次运行幂等补齐
+    div_inserted = 0
+    try:
+        raw = adapter.get_dividend_history(stock_code)
+    except Exception as e:
+        logger.warning("%s 分红接口频次受限，跳过本次（%s）", stock_code, str(e)[:50])
+        raw = None
+    with connection.session_scope() as session:
+        if raw is not None and not raw.empty:
+            existing = {
+                (r.stock_code, r.fiscal_year, r.dividend_status)
+                for r in session.execute(
+                    select(DividendHistory).filter(DividendHistory.stock_code == stock_code)
+                ).scalars()
+            }
+            for _, row in raw.iterrows():
+                end_date = pd.to_datetime(row.get("end_date"), errors="coerce")
+                if pd.isna(end_date):
+                    continue
+                fiscal_year = end_date.year
+                status = str(row.get("div_proc") or "")
+                if (stock_code, fiscal_year, status) in existing:
+                    continue
+                session.add(
+                    DividendHistory(
+                        stock_code=stock_code,
+                        fiscal_year=fiscal_year,
+                        dividend_per_share=_num(row.get("cash_div")),
+                        dividend_status=status,
+                        record_date=_date_or_none(row.get("record_date")),
+                        ex_dividend_date=_date_or_none(row.get("ex_date")),
+                        payment_date=_date_or_none(row.get("pay_date")),
+                        source="tushare",
+                    )
+                )
+                div_inserted += 1
+
+    # 回填估值表缺失的股息率（dv_ttm）
+    yield_updated = 0
+    with connection.session_scope() as session:
+        daily = adapter.get_valuation(
+            stock_code, date(2020, 1, 1), date.today()
+        )
+        for _, row in daily.iterrows():
+            dy = _num(row.get("dividend_yield"))
+            if dy is None:
+                continue
+            td = pd.to_datetime(row.get("trade_date"), errors="coerce").date()
+            updated = (
+                session.query(Valuation)
+                .filter(
+                    Valuation.stock_code == stock_code,
+                    Valuation.trade_date == td,
+                    Valuation.dividend_yield.is_(None),
+                )
+                .update({"dividend_yield": dy})
+            )
+            yield_updated += updated
+    logger.info("Tushare 补充 %s：分红 %d 条新增，股息率回填 %d 天", stock_code, div_inserted, yield_updated)
+    return div_inserted, yield_updated
+
+
+def _date_or_none(value):
+    import pandas as pd
+
+    d = pd.to_datetime(value, errors="coerce")
+    return None if pd.isna(d) else d.date()
+
+
 def main() -> None:
     banks = {b["stock_code"]: b for b in load_banks()["banks"]}
     end = date.today()
     start = end - timedelta(days=YEARS_BACK * 365)
-    for code in banks:
+    for idx, code in enumerate(banks):
         name = banks.get(code, {}).get("stock_name", code)
         try:
             inserted = with_retry(
@@ -108,6 +198,12 @@ def main() -> None:
             collect_bank_indicators(code)
         except Exception as e:
             logger.error("%s 财务指标导入失败：%s", code, e)
+        try:
+            if idx > 0:
+                time.sleep(65)  # Tushare 免费档 daily_basic 限 1 次/分钟
+            import_tushare_dividend(code)
+        except Exception as e:
+            logger.error("%s Tushare 补充采集失败：%s", code, e)
 
 
 if __name__ == "__main__":
