@@ -93,6 +93,14 @@
 
 ---
 
+## 修复状态
+
+| 轮次 | 范围 | 状态 |
+|---|---|---|
+| 第一轮 | #1 #2 #3 #4（P1） | **已修复**（2026-11-29）：市场周期取数改为 desc+limit 再反转；import_history 补 pandas/select 导入；percent_to_decimal 改显式 is_percent 参数（含负数，新增单测）；PB 曲线先过滤再同源生成 x/y。37 项单测通过，重算后市场周期三项已基于近期行情 |
+| 第二轮 | #5 #8 #9 #14 #16 | 待修复 |
+| 第三轮 | #10 #11 #13 #17 + P3 死代码 | 待修复 |
+
 ## 抽查记录
 
 - **#1 已核实**：`scripts/calculate_scores.py:226-233` 确为 `order_by(trade_date.asc()).limit(200)`，无下界条件。
@@ -101,5 +109,15 @@
 
 ## 审查局限
 
-- 第 3 批 19 个文件（`decision/signal_engine.py` 至 `repositories/models.py`）未完成审查，**其中可能还有未发现的问题**，尤其 `decision/`、`scoring/`、`repositories/models.py` 这几个核心模块。
-- 建议后续对未覆盖范围补一次定向审查。
+- 第 3 批 19 个文件未完成审查，**其中可能还有未发现的问题**。未覆盖文件清单如下（按模块分组），建议后续对 `decision/`、`scoring/`、`repositories/models.py` 做定向审查：
+
+| 模块 | 未审查文件 |
+|---|---|
+| 决策引擎 | `decision/signal_engine.py`、`decision/explanation_engine.py` |
+| 指标引擎 | `indicators/__init__.py`、`indicators/dividend.py`、`indicators/market_cycle.py`、`indicators/asset_quality.py`（部分） |
+| 评分引擎 | `scoring/__init__.py`、`scoring/normalizer.py`、`scoring/scorer.py`、`scoring/risk_engine.py`（部分） |
+| 回测 | `backtest/__init__.py`、`backtest/execution.py` |
+| 数据库 | `repositories/__init__.py`、`repositories/models.py`、`repositories/connection.py`（部分） |
+| 其他 | `domain/__init__.py`、`utils/logger.py` |
+
+- 其余条目基于审查器报告，修复时建议先写复现用例。

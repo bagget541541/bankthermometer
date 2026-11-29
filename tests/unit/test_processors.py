@@ -22,8 +22,14 @@ class TestNormalizer:
 
     def test_percent_to_decimal(self):
         assert percent_to_decimal(1.65) == pytest.approx(0.0165)
-        assert percent_to_decimal(0.0165) == pytest.approx(0.0165)
+        assert percent_to_decimal(0.0165, is_percent=False) == pytest.approx(0.0165)
         assert percent_to_decimal(None) is None
+
+    def test_percent_to_decimal_explicit_no_guess(self):
+        # 审查 #3：低比例与负数不得按数值大小猜测口径
+        assert percent_to_decimal(0.38) == pytest.approx(0.0038)
+        assert percent_to_decimal(-3.5) == pytest.approx(-0.035)
+        assert percent_to_decimal(0) == 0.0
 
 
 class TestValidator:

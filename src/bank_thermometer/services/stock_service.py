@@ -96,14 +96,17 @@ def get_stock_detail(stock_code: str) -> dict | None:
             if valuations:
                 import plotly.graph_objects as go
 
-                fig = go.Figure()
-                fig.add_trace(go.Scatter(
-                    x=[v.trade_date for v in valuations],
-                    y=[float(v.pb) for v in valuations if v.pb],
-                    mode="lines", name="PB",
-                ))
-                fig.update_layout(title="PB历史走势", height=350)
-                detail["pb_chart"] = fig
+                # 先过滤 pb 非空的点，再用同一列表生成 x/y，避免长度不等
+                points = [(v.trade_date, float(v.pb)) for v in valuations if v.pb]
+                if points:
+                    fig = go.Figure()
+                    fig.add_trace(go.Scatter(
+                        x=[d for d, _ in points],
+                        y=[p for _, p in points],
+                        mode="lines", name="PB",
+                    ))
+                    fig.update_layout(title="PB历史走势", height=350)
+                    detail["pb_chart"] = fig
             return detail
     except Exception as e:
         logger.warning("个股详情不可用 %s：%s", stock_code, e)

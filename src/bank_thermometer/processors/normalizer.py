@@ -15,17 +15,17 @@ def normalize_stock_code(code: str) -> str:
     return code.zfill(6)
 
 
-def percent_to_decimal(value: float | None) -> float | None:
+def percent_to_decimal(value: float | None, is_percent: bool = True) -> float | None:
     """百分数转小数：1.65 表示 1.65% → 0.0165。
 
-    银行经营指标常见两种口径，约定：绝对值大于 0.5 的比例字段视为百分数口径。
+    口径由调用方按数据源列语义显式指定，不按数值大小猜测：
+    - is_percent=True：源值为百分数口径（如列名带“(%)”），除以 100；负数同样处理
+    - is_percent=False：源值已是小数，原样返回
     """
     if value is None or pd.isna(value):
         return None
     value = float(value)
-    if value > 0.5:
-        return value / 100.0
-    return value
+    return value / 100.0 if is_percent else value
 
 
 def normalize_dates(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
@@ -36,10 +36,10 @@ def normalize_dates(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 
 def normalize_units(df: pd.DataFrame, percent_columns: list[str]) -> pd.DataFrame:
-    """统一比例字段为小数口径。"""
+    """统一比例字段为小数口径（传入列须为百分数口径）。"""
     for col in percent_columns:
         if col in df.columns:
-            df[col] = df[col].apply(percent_to_decimal)
+            df[col] = df[col].apply(lambda v: percent_to_decimal(v, is_percent=True))
     return df
 
 

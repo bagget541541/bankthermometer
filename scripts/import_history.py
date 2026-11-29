@@ -10,6 +10,9 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
+from sqlalchemy import select
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from bank_thermometer.collectors.financial_collector import (

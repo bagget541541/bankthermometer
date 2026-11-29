@@ -223,14 +223,16 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     }
 
     # 市场周期：指数趋势 / 个股相对强弱 / 利率环境 / 成交情绪
+    # 取数必须取 as_of 前最近 N 条（desc + limit 再反转为升序），否则升序+limit 会取到最旧数据
     def _closes(code: str) -> list[float]:
         rows = session.execute(
-            select(DailyPrice.close_price)
+            select(DailyPrice.trade_date, DailyPrice.close_price)
             .where(DailyPrice.stock_code == code, DailyPrice.trade_date <= as_of)
-            .order_by(DailyPrice.trade_date.asc())
+            .order_by(DailyPrice.trade_date.desc())
             .limit(200)
-        ).scalars().all()
-        return [float(v) for v in rows if v is not None]
+        ).all()
+        rows = list(reversed(rows))
+        return [float(c) for _, c in rows if c is not None]
 
     def _momentum(prices: list[float], window: int) -> float | None:
         if len(prices) <= window or prices[-window] == 0:
@@ -239,12 +241,12 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
 
     def _amount_ratio(code: str) -> float | None:
         rows = session.execute(
-            select(DailyPrice.amount, DailyPrice.trade_date)
+            select(DailyPrice.amount)
             .where(DailyPrice.stock_code == code, DailyPrice.trade_date <= as_of)
-            .order_by(DailyPrice.trade_date.asc())
+            .order_by(DailyPrice.trade_date.desc())
             .limit(120)
         ).all()
-        amounts = [float(a) for a, _ in rows if a is not None]
+        amounts = [float(a[0]) for a in list(reversed(rows)) if a[0] is not None]
         if len(amounts) < 60:
             return None
         ma20 = sum(amounts[-20:]) / 20
