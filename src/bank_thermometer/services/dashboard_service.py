@@ -18,8 +18,13 @@ def _risk_label(risk_level: str | None) -> str:
 
 def get_overview() -> dict:
     try:
+        from bank_thermometer.domain.enums import action_label
         from bank_thermometer.repositories import connection
-        from bank_thermometer.repositories.models import BankScore, BankUniverse
+        from bank_thermometer.repositories.models import (
+            BankScore,
+            BankUniverse,
+            InvestmentSignal,
+        )
         from sqlalchemy import func, select
 
         with connection.session_scope() as session:
@@ -45,12 +50,42 @@ def get_overview() -> dict:
                 .order_by(BankScore.total_score.desc())
             ).all()
 
+            # 每家银行取最新建议
+            sig_subq = (
+                select(
+                    InvestmentSignal.stock_code,
+                    func.max(InvestmentSignal.signal_date).label("latest"),
+                )
+                .group_by(InvestmentSignal.stock_code)
+                .subquery()
+            )
+            signals = session.execute(
+                select(InvestmentSignal).join(
+                    sig_subq,
+                    (InvestmentSignal.stock_code == sig_subq.c.stock_code)
+                    & (InvestmentSignal.signal_date == sig_subq.c.latest),
+                )
+            ).scalars().all()
+            sig_map = {s.stock_code: s for s in signals}
+
+            def _position_range(sig) -> str:
+                if sig is None or sig.suggested_position_min is None:
+                    return "—"
+                lo = float(sig.suggested_position_min)
+                hi = float(sig.suggested_position_max) if sig.suggested_position_max is not None else lo
+                return f"{lo:.0%}~{hi:.0%}"
+
             latest = [
                 {
                     "代码": r.BankScore.stock_code,
                     "名称": r.stock_name,
                     "综合评分": float(r.BankScore.total_score or 0),
                     "投资状态": _risk_label(r.BankScore.risk_level),
+                    "投资建议": action_label(
+                        sig_map.get(r.BankScore.stock_code)
+                        and sig_map[r.BankScore.stock_code].recommended_action
+                    ),
+                    "仓位区间": _position_range(sig_map.get(r.BankScore.stock_code)),
                     "模型版本": r.BankScore.model_version,
                 }
                 for r in rows

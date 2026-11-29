@@ -23,6 +23,25 @@ a.metric("最新收盘价", detail.get("close", "—"))
 b.metric("PB", detail.get("pb", "—"))
 c.metric("股息率", detail.get("dividend_yield", "—"))
 
+# 投资建议面板
+sig = detail.get("signal")
+if sig:
+    st.subheader("💡 投资建议面板")
+    m1, m2 = st.columns(2)
+    m1.metric("建议动作", sig["建议动作"])
+    m2.metric("综合评分", sig["总评分"])
+    if sig["建议原因"]:
+        st.write("**支持因素**")
+        for reason in sig["建议原因"]:
+            st.write(f"- {reason}")
+    if sig["风险提示"]:
+        st.write("**风险提示**")
+        for risk in sig["风险提示"]:
+            st.write(f"- {risk}")
+    if sig["失效条件"]:
+        st.caption("失效条件：" + "；".join(sig["失效条件"]))
+    st.caption(f"建议日期：{sig['建议日期']} · 模型分析意见，不构成投资建议")
+
 st.subheader("估值分析")
 pb_fig = detail.get("pb_chart")
 if pb_fig is not None:

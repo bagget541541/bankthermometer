@@ -9,12 +9,14 @@ def get_stock_detail(stock_code: str) -> dict | None:
     try:
         from sqlalchemy import select
 
+        from bank_thermometer.domain.enums import action_label
         from bank_thermometer.repositories import connection
         from bank_thermometer.repositories.models import (
             BankIndicators,
             BankScore,
             DailyPrice,
             DividendHistory,
+            InvestmentSignal,
             Valuation,
         )
 
@@ -56,8 +58,23 @@ def get_stock_detail(stock_code: str) -> dict | None:
                 .limit(8)
             ).scalars().all()
 
+            signal = session.execute(
+                select(InvestmentSignal)
+                .where(InvestmentSignal.stock_code == stock_code)
+                .order_by(InvestmentSignal.signal_date.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+
             detail = {
                 "close": float(price.close_price or 0),
+                "signal": {
+                    "建议动作": action_label(signal.recommended_action),
+                    "总评分": float(signal.total_score) if signal.total_score is not None else "—",
+                    "建议原因": signal.reasons or [],
+                    "风险提示": signal.risks or [],
+                    "失效条件": signal.invalidation_conditions or [],
+                    "建议日期": str(signal.signal_date),
+                } if signal is not None else None,
                 "pb": float(latest.pb) if latest and latest.pb else "—",
                 "dividend_yield": f"{float(latest.dividend_yield):.2%}" if latest and latest.dividend_yield else "—",
                 "pb_percentile": "见评分明细",

@@ -26,6 +26,21 @@ class InvestmentAction(str, Enum):
     NO_RECOMMENDATION = "NO_RECOMMENDATION"
 
 
+ACTION_LABELS = {
+    InvestmentAction.WATCH.value: "观察",
+    InvestmentAction.INITIAL_BUILD.value: "初步建仓",
+    InvestmentAction.ADD_POSITION.value: "考虑增持",
+    InvestmentAction.HOLD.value: "持有",
+    InvestmentAction.REDUCE.value: "减持评估",
+    InvestmentAction.EXIT_REVIEW.value: "退出评估",
+    InvestmentAction.NO_RECOMMENDATION.value: "暂不形成建议",
+}
+
+
+def action_label(action: str | None) -> str:
+    return ACTION_LABELS.get(action or "", action or "")
+
+
 class Dimension(str, Enum):
     VALUATION = "valuation"
     DIVIDEND = "dividend"
