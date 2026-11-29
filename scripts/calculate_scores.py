@@ -15,7 +15,7 @@ import argparse  # noqa: E402
 
 from sqlalchemy import select  # noqa: E402
 
-from bank_thermometer.config.loader import load_banks, model_version  # noqa: E402
+from bank_thermometer.config.loader import load_banks, load_indicators, model_version  # noqa: E402
 from bank_thermometer.decision.signal_engine import generate_signal  # noqa: E402
 from bank_thermometer.domain.enums import RiskLevel  # noqa: E402
 from bank_thermometer.indicators.base import percentile_of  # noqa: E402
@@ -45,27 +45,20 @@ from bank_thermometer.utils.logger import get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 
+
+def _weights_from_config(dimension: str) -> dict[str, float]:
+    """从 configs/indicators.yaml 读取维度内子指标权重（配置驱动，代码不硬编码）。"""
+    dims = load_indicators()["dimensions"]
+    return {i["code"]: float(i["weight"]) for i in dims[dimension]["indicators"]}
+
+
 # 维度权重：估值 25 / 股息 20 / 基本面 25（盈利质量 15 + 经营增长 10）/ 资产质量 20 / 市场周期 10
-VALUATION_WEIGHTS = {"PB_PERCENTILE_5Y": 25.0}
-DIVIDEND_WEIGHTS = {
-    "DIVIDEND_YIELD_TTM": 8.0,
-    "DIVIDEND_YIELD_PERCENTILE_5Y": 5.0,
-    "DIVIDEND_CONTINUITY": 3.0,
-    "DIVIDEND_RISK_PREMIUM": 2.0,
-}
-FUNDAMENTAL_WEIGHTS = {"ROE": 15.0, "PROFIT_GROWTH": 10.0}
-ASSET_QUALITY_WEIGHTS = {
-    "NPL_RATIO": 5.0,
-    "PROVISION_COVERAGE": 4.0,
-    "LOAN_PROVISION_RATIO": 2.0,
-    "CAPITAL_ADEQUACY": 3.0,
-}
-MARKET_CYCLE_WEIGHTS = {
-    "BANK_INDEX_TREND": 3.0,
-    "RELATIVE_STRENGTH": 3.0,
-    "RATE_ENVIRONMENT": 2.0,
-    "MARKET_SENTIMENT": 2.0,
-}
+# 权重来源：configs/indicators.yaml（改权重请改配置，不要改这里）
+VALUATION_WEIGHTS = _weights_from_config("valuation")
+DIVIDEND_WEIGHTS = _weights_from_config("dividend")
+FUNDAMENTAL_WEIGHTS = _weights_from_config("fundamental")
+ASSET_QUALITY_WEIGHTS = _weights_from_config("asset_quality")
+MARKET_CYCLE_WEIGHTS = _weights_from_config("market_cycle")
 BANK_INDEX_CODE = "399986"  # 中证银行指数
 
 

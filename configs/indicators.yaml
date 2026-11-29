@@ -1,4 +1,9 @@
-# 指标定义（评分维度与指标权重，与《产品需求》第3章一致）
+# 指标定义：五维评分的子指标与权重（配置驱动，calculate_scores.py 从此文件读取）
+#
+# 维度满分：估值 25 / 股息 20 / 基本面 25 / 资产质量 20 / 市场周期 10，合计 100。
+# 每个子指标得分 0~100，维度得分 = Σ(得分/100 × 权重)，维度内按有效权重重归一化。
+# 未接入的指标以 commented 形式保留设计意图，接入时取消注释即可。
+
 dimensions:
   valuation:
     name: 估值吸引力
@@ -6,26 +11,16 @@ dimensions:
     indicators:
       - code: PB_PERCENTILE_5Y
         name: PB五年历史分位
-        weight: 12
+        weight: 25
         direction: lower_better
-      - code: PB_INDUSTRY_PERCENTILE
-        name: PB相对行业分位
-        weight: 5
-        direction: lower_better
-      - code: PB_SAFETY_MARGIN
-        name: PB估值安全边际
-        weight: 5
-        direction: lower_better
-      - code: PE_PERCENTILE_5Y
-        name: PE历史分位
-        weight: 3
-        direction: lower_better
+      # 未接入：PB_INDUSTRY_PERCENTILE(5) PB_SAFETY_MARGIN(5) PE_PERCENTILE_5Y(3)
+
   dividend:
     name: 股息吸引力
     weight: 20
     indicators:
       - code: DIVIDEND_YIELD_TTM
-        name: 当前滚动股息率
+        name: 滚动股息率(TTM)
         weight: 8
         direction: higher_better
       - code: DIVIDEND_YIELD_PERCENTILE_5Y
@@ -33,45 +28,29 @@ dimensions:
         weight: 5
         direction: higher_better
       - code: DIVIDEND_CONTINUITY
-        name: 分红连续性
+        name: 近5年分红稳定性
         weight: 3
         direction: higher_better
-      - code: DIVIDEND_CAPACITY
-        name: 现金分红能力
-        weight: 2
-        direction: higher_better
       - code: DIVIDEND_RISK_PREMIUM
-        name: 股息风险溢价
+        name: 股息率相对10年国债溢价
         weight: 2
         direction: higher_better
+      # 未接入：DIVIDEND_CAPACITY(2)
+
   fundamental:
     name: 基本面质量
     weight: 25
     indicators:
       - code: ROE
-        name: 净资产收益率
-        weight: 7
-        direction: higher_better
-      - code: NIM
-        name: 净息差
-        weight: 6
-        direction: higher_better
-      - code: REVENUE_GROWTH
-        name: 营收增长
-        weight: 4
+        name: 净资产收益率（盈利质量）
+        weight: 15
         direction: higher_better
       - code: PROFIT_GROWTH
-        name: 净利润增长
-        weight: 4
+        name: 归母净利润同比（经营增长）
+        weight: 10
         direction: higher_better
-      - code: COST_INCOME_RATIO
-        name: 成本收入比
-        weight: 2
-        direction: lower_better
-      - code: CORE_TIER1_RATIO
-        name: 核心一级资本充足率
-        weight: 2
-        direction: higher_better
+      # 未接入：NIM(6) REVENUE_GROWTH(4) COST_INCOME_RATIO(2) CORE_TIER1_RATIO(2)
+
   asset_quality:
     name: 资产质量
     weight: 20
@@ -79,10 +58,6 @@ dimensions:
       - code: NPL_RATIO
         name: 不良贷款率
         weight: 5
-        direction: lower_better
-      - code: SPECIAL_MENTION_RATIO
-        name: 关注类贷款比例
-        weight: 3
         direction: lower_better
       - code: PROVISION_COVERAGE
         name: 拨备覆盖率
@@ -96,28 +71,27 @@ dimensions:
         name: 资本充足率
         weight: 3
         direction: higher_better
-      - code: RISK_EXPOSURE
-        name: 房地产及地方融资平台风险
-        weight: 3
-        direction: lower_better
+      # 未接入：SPECIAL_MENTION_RATIO(3) RISK_EXPOSURE(3)
+      # 注：当前四项合计 14，维度内重归一化到 20
+
   market_cycle:
     name: 市场与周期
     weight: 10
     indicators:
       - code: BANK_INDEX_TREND
-        name: 银行板块趋势
+        name: 银行板块20日趋势
         weight: 3
         direction: higher_better
       - code: RELATIVE_STRENGTH
-        name: 个股相对强弱
+        name: 个股相对板块强弱(20日)
         weight: 3
         direction: higher_better
       - code: RATE_ENVIRONMENT
-        name: 利率环境
+        name: 10年国债收益率近期变化
         weight: 2
         direction: higher_better
       - code: MARKET_SENTIMENT
-        name: 成交与市场情绪
+        name: 板块成交情绪(20/60日量比)
         weight: 2
         direction: higher_better
 

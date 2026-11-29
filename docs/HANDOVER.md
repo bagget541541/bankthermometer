@@ -25,7 +25,7 @@ A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营�
 | 回测 | 部分完成 | 历史时点查询、评分分组未来收益统计已有；组合策略回测未做 |
 | 测试 | 36 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决优先） |
 
-### 评分体系（模型版本 1.0.0，权重见 calculate_scores.py 顶部常量）
+### 评分体系（模型版本 1.0.0，权重以 `configs/indicators.yaml` 为准，配置驱动）
 
 | 维度 | 满分 | 子指标 |
 |---|---:|---|
@@ -95,7 +95,7 @@ python -m pytest tests/unit -q         # 单元测试（当前 36 项）
 
 1. **净息差字段核对**：东财接口 NIM 已入库，但尚未与银行年报披露值抽查核对口径；建议抽查 2~3 家。
 2. **核心一级资本充足率**：东财接口只有总资本充足率（NEWCAPITALADER），核心一级暂空；若需要，从年报补充。
-3. **资产质量维度权重**：四项子指标权重合计 14，维度内重归一化到 20；`configs/indicators.yaml` 的权重（5/3/4/2/3/3）与 `calculate_scores.py` 常量尚未同步，以脚本常量为准，待统一。
+3. **资产质量维度权重**：四项子指标权重合计 14，维度内重归一化到 20（已在 configs/indicators.yaml 注明）。**权重已统一为配置驱动**：`calculate_scores.py` 从 indicators.yaml 读取，改权重只改配置不改代码。
 4. **Tushare 分红历史**：限频 1 次/小时，当前分红走 AKShare；Tushare 通道代码已就绪，运行 `每日更新` 会逐步幂等补齐。
 5. **组合策略回测（Sprint 6.5/6.6）**：月度调仓、含成本的完整回测与参数稳定性报告。
 6. **评分参数回测校准**：当前阈值（85/75/60/45）是设计文档初始值，样本（现 17 个月末）积累一年以上再校准。
@@ -122,6 +122,6 @@ python -m pytest tests/unit -q         # 单元测试（当前 36 项）
 - `src/bank_thermometer/collectors/` — 采集层（akshare/tushare 适配器 + 各采集器）
 - `src/bank_thermometer/scoring/ decision/` — 评分、风险、决策引擎
 - `src/bank_thermometer/services/` — 页面数据组装：indicator_detail_service（五维子指标明细与扣分原因）、dividend_detail_service（股息明细）、dashboard/score/stock/data_quality
-- `scripts/calculate_scores.py` — 评分主逻辑：**五维权重常量与子指标 trace 在此**，改评分规则先看这个文件顶部
+- `scripts/calculate_scores.py` — 评分主逻辑：**子指标计算与 trace 在此**，权重从 configs/indicators.yaml 读取；改权重改配置，改评分规则先看这个文件
 - `scripts/` — 运维脚本（init_db/import_history/update_daily/calculate_scores/backfill/validate）
 - 两份原始需求文档（产品需求与技术概要设计 / 软件工程设计与开发实施规范）在仓库根目录，**改架构前先读**。
