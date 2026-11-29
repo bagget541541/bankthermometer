@@ -80,7 +80,8 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     # MVP 阶段经营指标未入库，完整度按可得指标重算
     completeness_pct = 2 / 4  # 估值+股息可得 / MVP应采指标
 
-    signal = generate_signal(stock_code, as_of, total, RiskLevel.WATCH)
+    # 建议引擎使用与评分一致的风险等级：DATA_INVALID → NO_RECOMMENDATION
+    signal = generate_signal(stock_code, as_of, total, risk_level)
     return {
         "dimension": dimension,
         "total": total,

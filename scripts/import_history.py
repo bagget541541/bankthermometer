@@ -19,8 +19,6 @@ from bank_thermometer.repositories.models import Valuation  # noqa: E402
 from bank_thermometer.utils.logger import get_logger  # noqa: E402
 
 logger = get_logger(__name__)
-
-PILOT = ["600036", "601166", "002142", "600919"]  # 首期端到端闭环银行
 YEARS_BACK = 5
 
 
@@ -83,7 +81,7 @@ def main() -> None:
     banks = {b["stock_code"]: b for b in load_banks()["banks"]}
     end = date.today()
     start = end - timedelta(days=YEARS_BACK * 365)
-    for code in PILOT:
+    for code in banks:
         name = banks.get(code, {}).get("stock_name", code)
         try:
             inserted = with_retry(

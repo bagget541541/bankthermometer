@@ -4,6 +4,17 @@ from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+RISK_LABELS = {
+    "NORMAL": "正常",
+    "WATCH": "重点关注",
+    "HIGH": "高风险",
+    "DATA_INVALID": "数据不完整",
+}
+
+
+def _risk_label(risk_level: str | None) -> str:
+    return RISK_LABELS.get(risk_level or "", risk_level or "")
+
 
 def get_overview() -> dict:
     try:
@@ -39,14 +50,16 @@ def get_overview() -> dict:
                     "代码": r.BankScore.stock_code,
                     "名称": r.stock_name,
                     "综合评分": float(r.BankScore.total_score or 0),
-                    "投资状态": r.BankScore.risk_level or "",
+                    "投资状态": _risk_label(r.BankScore.risk_level),
                     "模型版本": r.BankScore.model_version,
                 }
                 for r in rows
             ]
+            # 预警计数用原始风险等级，不受标签转换影响
+            raw_levels = {r.BankScore.stock_code: r.BankScore.risk_level for r in rows}
             attractive = sum(1 for r in latest if r["综合评分"] >= 75)
             neutral = sum(1 for r in latest if 45 <= r["综合评分"] < 75)
-            risk_alert = sum(1 for r in latest if r["投资状态"] in ("HIGH", "DATA_INVALID"))
+            risk_alert = sum(1 for v in raw_levels.values() if v in ("HIGH", "DATA_INVALID"))
             return {
                 "total_banks": total,
                 "attractive_count": attractive,
