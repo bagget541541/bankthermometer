@@ -99,8 +99,13 @@ def collect_bank_indicators(stock_code: str, adapter: AkshareAdapter | None = No
                 continue
             npl = _num(row.get("NONPERLOAN"))
             loans = _num(row.get("GROSSLOANS"))
-            advances = _num(row.get("LOAN_ADVANCES"))
             np_loan = _num(row.get("NON_PERFORMING_LOAN"))
+            lpr_pct = _num(row.get("LOAN_PROVISION_RATIO"))
+            # 拨备覆盖率 = 贷款拨备率 × 贷款总额 / 不良贷款余额（LOAN_ADVANCES 为贷款和垫款总额，非损失准备）
+            prov_cov = (
+                (lpr_pct / 100.0) * loans / np_loan
+                if lpr_pct and loans and np_loan else None
+            )
             session.add(
                 BankIndicators(
                     stock_code=stock_code,
@@ -109,11 +114,8 @@ def collect_bank_indicators(stock_code: str, adapter: AkshareAdapter | None = No
                     data_available_date=notice,
                     nim=percent_to_decimal(_num(row.get("NET_INTEREST_MARGIN"))),
                     npl_ratio=percent_to_decimal(npl),
-                    provision_coverage=(
-                        round(advances / np_loan, 4)
-                        if np_loan and advances else None
-                    ),
-                    loan_provision_ratio=percent_to_decimal(_num(row.get("LOAN_PROVISION_RATIO"))),
+                    provision_coverage=prov_cov,
+                    loan_provision_ratio=percent_to_decimal(lpr_pct),
                     capital_adequacy_ratio=percent_to_decimal(_num(row.get("NEWCAPITALADER"))),
                     source=f"{adapter.name}:analysis_indicator_em",
                 )

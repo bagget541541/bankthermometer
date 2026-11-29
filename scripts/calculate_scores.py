@@ -25,7 +25,9 @@ from bank_thermometer.repositories.models import (  # noqa: E402
     BankIndicators,
     BankScore,
     DailyPrice,
+    DividendHistory,
     FinancialReport,
+    IndicatorResults,
     InvestmentSignal,
     MacroIndicators,
     Valuation,
@@ -43,10 +45,15 @@ from bank_thermometer.utils.logger import get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 
-# MVP 维度权重：估值 25 / 股息 20 / 基本面 25（ROE 先行）/ 资产质量 20（可得指标）
+# 维度权重：估值 25 / 股息 20 / 基本面 25（盈利质量 15 + 经营增长 10）/ 资产质量 20 / 市场周期 10
 VALUATION_WEIGHTS = {"PB_PERCENTILE_5Y": 25.0}
-DIVIDEND_WEIGHTS = {"DIVIDEND_YIELD_TTM": 20.0}
-FUNDAMENTAL_WEIGHTS = {"ROE": 25.0}
+DIVIDEND_WEIGHTS = {
+    "DIVIDEND_YIELD_TTM": 8.0,
+    "DIVIDEND_YIELD_PERCENTILE_5Y": 5.0,
+    "DIVIDEND_CONTINUITY": 3.0,
+    "DIVIDEND_RISK_PREMIUM": 2.0,
+}
+FUNDAMENTAL_WEIGHTS = {"ROE": 15.0, "PROFIT_GROWTH": 10.0}
 ASSET_QUALITY_WEIGHTS = {
     "NPL_RATIO": 5.0,
     "PROVISION_COVERAGE": 4.0,
@@ -87,20 +94,77 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     dy_pct = percentile_of(dy_values[:-1], current_dy) if current_dy is not None and dy_values else None
 
     val_scores = {"PB_PERCENTILE_5Y": (1 - pb_pct) * 100 if pb_pct is not None else None}
-    div_scores = {"DIVIDEND_YIELD_TTM": dy_pct * 100 if dy_pct is not None else None}
 
-    # 基本面：ROE，仅使用 as_of_date 时已公告的财务报告
-    report = session.execute(
+    # 股息四项：TTM股息率 / 股息率分位 / 分红连续性 / 风险溢价
+    # 连续性与溢价基于分红明细（含中期分红，按除权除息日归属）
+    div_rows = session.execute(
+        select(DividendHistory).where(DividendHistory.stock_code == stock_code)
+    ).scalars().all()
+    impl_years = {
+        int(r.fiscal_year)
+        for r in div_rows
+        if r.dividend_status
+        and "实施" in r.dividend_status
+        and r.ex_dividend_date is not None
+        and r.ex_dividend_date <= as_of
+        and r.ex_dividend_date >= as_of - timedelta(days=365 * 5)
+    }
+    # 稳定性 = 窗口内实施分红的年份数 / 窗口覆盖的自然年数，封顶 1.0
+    # （除息日滚动 5 年窗口可能横跨 6 个自然年，分母按实际覆盖年份数计）
+    year_span = len({as_of.year - i for i in range(5)}) if impl_years else 0
+    if impl_years:
+        year_span = max({int(y) for y in impl_years}) - min({int(y) for y in impl_years}) + 1
+        year_span = max(year_span, len(impl_years))
+    continuity = min(len(impl_years) / year_span, 1.0) if div_rows and year_span else None
+
+    cn10y = session.execute(
+        select(MacroIndicators.indicator_value)
+        .where(
+            MacroIndicators.indicator_code == "CN10Y_YIELD",
+            MacroIndicators.observation_date <= as_of,
+        )
+        .order_by(MacroIndicators.observation_date.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    premium = (
+        current_dy - float(cn10y)
+        if current_dy is not None and cn10y is not None
+        else None
+    )
+
+    div_scores = {
+        "DIVIDEND_YIELD_TTM": higher_better_score(current_dy, bad=0.02, good=0.06),
+        "DIVIDEND_YIELD_PERCENTILE_5Y": dy_pct * 100 if dy_pct is not None else None,
+        "DIVIDEND_CONTINUITY": continuity * 100 if continuity is not None else None,
+        "DIVIDEND_RISK_PREMIUM": higher_better_score(premium, bad=-0.01, good=0.03),
+    }
+
+    # 基本面：盈利质量（ROE）+ 经营增长（归母净利润同比，仅使用 as_of_date 时已公告报告）
+    reports = session.execute(
         select(FinancialReport)
         .where(
             FinancialReport.stock_code == stock_code,
             FinancialReport.data_available_date <= as_of,
         )
         .order_by(FinancialReport.report_period.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    roe = float(report.roe) if report is not None and report.roe is not None else None
-    fund_scores = {"ROE": higher_better_score(roe, bad=0.03, good=0.15)}
+        .limit(8)
+    ).scalars().all()
+    roe = float(reports[0].roe) if reports and reports[0].roe is not None else None
+    profit_growth = None
+    if reports:
+        latest_r = reports[0]
+        for r in reports[1:]:
+            if (
+                latest_r.report_period.month == r.report_period.month
+                and r.net_profit is not None
+                and float(r.net_profit) != 0
+            ):
+                profit_growth = float(latest_r.net_profit) / float(r.net_profit) - 1
+                break
+    fund_scores = {
+        "ROE": higher_better_score(roe, bad=0.03, good=0.15),
+        "PROFIT_GROWTH": higher_better_score(profit_growth, bad=-0.05, good=0.15),
+    }
 
     # 资产质量：仅使用 as_of_date 时已公告的经营指标
     indicators = session.execute(
@@ -213,6 +277,25 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     }
     total = round(sum(v for v in dimension.values() if v is not None), 2)
 
+    # 子指标明细：原始值/来源/规则/得分，供个股页展示与 indicator_results 落库
+    trace = [
+        ("PB_PERCENTILE_5Y", "PB五年历史分位", "百度估值", "分位越低得分越高（档位映射）", pb_pct, val_scores["PB_PERCENTILE_5Y"], 25.0),
+        ("DIVIDEND_YIELD_TTM", "滚动股息率(TTM)", "分红明细+收盘价（自建）", "2%~6%线性，越高越好", current_dy, div_scores["DIVIDEND_YIELD_TTM"], 8.0),
+        ("DIVIDEND_YIELD_PERCENTILE_5Y", "股息率五年分位", "分红明细+收盘价（自建）", "分位越高得分越高", dy_pct, div_scores["DIVIDEND_YIELD_PERCENTILE_5Y"], 5.0),
+        ("DIVIDEND_CONTINUITY", "近5年分红稳定性", "分红明细（含中期）", "实施分红年份数/窗口年数", continuity, div_scores["DIVIDEND_CONTINUITY"], 3.0),
+        ("DIVIDEND_RISK_PREMIUM", "股息率-10年国债溢价", "分红明细+国债收益率", "-1%~3%线性，越高越好", premium, div_scores["DIVIDEND_RISK_PREMIUM"], 2.0),
+        ("ROE", "净资产收益率(加权)", "新浪财务指标", "3%~15%线性，越高越好", roe, fund_scores["ROE"], 15.0),
+        ("PROFIT_GROWTH", "归母净利润同比", "新浪财务指标", "-5%~15%线性，越高越好", profit_growth, fund_scores["PROFIT_GROWTH"], 10.0),
+        ("NPL_RATIO", "不良贷款率", "东财F10", "0.8%~2%线性，越低越好", npl, aq_scores["NPL_RATIO"], 5.0),
+        ("PROVISION_COVERAGE", "拨备覆盖率", "东财F10", "120%~400%线性，越高越好", prov, aq_scores["PROVISION_COVERAGE"], 4.0),
+        ("LOAN_PROVISION_RATIO", "贷款拨备率", "东财F10", "1.5%~5%线性，越高越好", lprov, aq_scores["LOAN_PROVISION_RATIO"], 2.0),
+        ("CAPITAL_ADEQUACY", "资本充足率", "东财F10", "10%~15%线性，越高越好", car, aq_scores["CAPITAL_ADEQUACY"], 3.0),
+        ("BANK_INDEX_TREND", "银行板块趋势(20日)", "东财指数行情", "-5%~10%线性，越高越好", idx_trend, mc_scores["BANK_INDEX_TREND"], 3.0),
+        ("RELATIVE_STRENGTH", "个股相对强弱(20日)", "东财指数/个股行情", "-5%~5%线性，越高越好", (stock_ret - idx_trend) if stock_ret is not None and idx_trend is not None else None, mc_scores["RELATIVE_STRENGTH"], 3.0),
+        ("RATE_ENVIRONMENT", "10年国债收益率变化", "东财国债收益率", "-0.2%~0.2%线性", rate_change, mc_scores["RATE_ENVIRONMENT"], 2.0),
+        ("MARKET_SENTIMENT", "成交情绪(量比20/60)", "东财指数行情", "-10%~20%线性，越高越好", sentiment, mc_scores["MARKET_SENTIMENT"], 2.0),
+    ]
+
     completeness = compute_completeness(
         {"PB": current_pb, "DIVIDEND_YIELD": current_dy, "ROE": roe, "NPL_RATIO": npl}, stock_code
     )
@@ -230,6 +313,7 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
         "risk_level": risk_level,
         "signal": signal,
         "pb_percentile": pb_pct,
+        "trace": trace,
     }
 
 
@@ -294,6 +378,21 @@ def score_all(as_of: date) -> int:
                 )
             )
             scored += 1
+            # 子指标明细落库：原始值/得分/权重，供个股页展开与追溯
+            for item in result.get("trace", []):
+                code_, _name_, _source_, _rule_, raw_, score_, weight_ = item
+                session.add(
+                    IndicatorResults(
+                        stock_code=code,
+                        indicator_code=code_,
+                        observation_date=as_of,
+                        raw_value=raw_,
+                        score=round(score_, 2) if score_ is not None else None,
+                        weight=weight_,
+                        data_quality="VALID" if raw_ is not None else "MISSING",
+                        model_version=version,
+                    )
+                )
             logger.info(
                 "%s 综合评分 %.1f（PB分位 %.2f）→ %s",
                 b.get("stock_name", code),
