@@ -233,15 +233,11 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--as-of", type=str, default=None, help="评分日期 YYYY-MM-DD")
-    args = parser.parse_args()
-    as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
-
+def score_all(as_of: date) -> int:
+    """对研究池全部银行按 as_of 计算评分并入库（幂等），返回处理家数。"""
     banks = load_banks()["banks"]
     version = model_version()
-    logger.info("开始评分：%d 家银行，评分日 %s，模型版本 %s", len(banks), as_of, version)
+    scored = 0
 
     with connection.session_scope() as session:
         for b in banks:
@@ -297,6 +293,7 @@ def main() -> None:
                     model_version=version,
                 )
             )
+            scored += 1
             logger.info(
                 "%s 综合评分 %.1f（PB分位 %.2f）→ %s",
                 b.get("stock_name", code),
@@ -304,7 +301,17 @@ def main() -> None:
                 result["pb_percentile"] if result["pb_percentile"] is not None else -1,
                 sig["recommended_action"],
             )
-    print("评分完成。")
+    return scored
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--as-of", type=str, default=None, help="评分日期 YYYY-MM-DD")
+    args = parser.parse_args()
+    as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
+
+    scored = score_all(as_of)
+    print(f"评分完成：{scored} 家银行。")
 
 
 if __name__ == "__main__":
