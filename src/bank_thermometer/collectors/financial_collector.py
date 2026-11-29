@@ -17,7 +17,7 @@ from sqlalchemy import select
 from bank_thermometer.collectors.akshare_adapter import AkshareAdapter
 from bank_thermometer.processors.normalizer import normalize_stock_code, percent_to_decimal
 from bank_thermometer.repositories import connection
-from bank_thermometer.repositories.models import FinancialReport
+from bank_thermometer.repositories.models import BankIndicators, FinancialReport
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -71,12 +71,67 @@ def collect_financial_report(stock_code: str, start_year: str = "2020",
 
 
 def collect_bank_indicators(stock_code: str, adapter: AkshareAdapter | None = None) -> int:
-    """银行专属经营指标（NIM/不良率/拨备覆盖率/资本充足率）。
+    """银行专属经营指标（东财 F10）：NIM/不良率/拨备覆盖率/贷款拨备率/资本充足率。
 
-    AKShare 免费接口不覆盖，待 Tushare Token 或人工从定期报告导入后实现。
+    幂等：stock_code + report_period 唯一。NOTICE_DATE 为真实公告日期，防未来数据泄漏。
     """
-    logger.info("银行专属经营指标暂无免费接口覆盖 %s，跳过（待 Tushare 或人工导入）", stock_code)
-    return 0
+    if adapter is None:
+        adapter = AkshareAdapter()
+    raw = adapter.get_bank_indicators(stock_code)
+    if raw is None or raw.empty:
+        logger.warning("经营指标采集为空 %s", stock_code)
+        return 0
+
+    inserted = 0
+    with connection.session_scope() as session:
+        existing = {
+            (r.stock_code, r.report_period)
+            for r in session.execute(
+                select(BankIndicators).filter(BankIndicators.stock_code == stock_code)
+            ).scalars()
+        }
+        for _, row in raw.iterrows():
+            period = _date_or_none(row.get("REPORT_DATE"))
+            notice = _date_or_none(row.get("NOTICE_DATE"))
+            if period is None or notice is None:
+                continue
+            if (stock_code, period) in existing:
+                continue
+            npl = _num(row.get("NONPERLOAN"))
+            loans = _num(row.get("GROSSLOANS"))
+            advances = _num(row.get("LOAN_ADVANCES"))
+            np_loan = _num(row.get("NON_PERFORMING_LOAN"))
+            session.add(
+                BankIndicators(
+                    stock_code=stock_code,
+                    report_period=period,
+                    announcement_date=notice,
+                    data_available_date=notice,
+                    nim=percent_to_decimal(_num(row.get("NET_INTEREST_MARGIN"))),
+                    npl_ratio=percent_to_decimal(npl),
+                    provision_coverage=(
+                        round(advances / np_loan, 4)
+                        if np_loan and advances else None
+                    ),
+                    loan_provision_ratio=percent_to_decimal(_num(row.get("LOAN_PROVISION_RATIO"))),
+                    capital_adequacy_ratio=percent_to_decimal(_num(row.get("NEWCAPITALADER"))),
+                    source=f"{adapter.name}:analysis_indicator_em",
+                )
+            )
+            inserted += 1
+    logger.info("经营指标入库 %s：%d 条新增", stock_code, inserted)
+    return inserted
+
+
+def _date_or_none(value):
+    d = pd.to_datetime(value, errors="coerce")
+    return None if pd.isna(d) else d.date()
+
+
+def _num(value) -> float | None:
+    if value is None or pd.isna(value):
+        return None
+    return float(value)
 
 
 def _num(value) -> float | None:
