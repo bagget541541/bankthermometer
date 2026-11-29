@@ -8,13 +8,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import pandas as pd
 import streamlit as st
 
+from bank_thermometer.config.loader import load_banks
 from bank_thermometer.services.dividend_detail_service import get_dividend_detail
 from bank_thermometer.services.indicator_detail_service import get_indicator_detail
 from bank_thermometer.services.stock_service import get_stock_detail
 
 st.title("📈 个股分析")
 
-code = st.text_input("股票代码（六位）", value="601009", max_chars=6)
+# 研究池下拉选择：显示“名称 代码”，默认南京银行
+_banks = load_banks()["banks"]
+_options = {f"{b['stock_name']}（{b['stock_code']}）": b["stock_code"] for b in _banks}
+_default = next(
+    (k for k, v in _options.items() if v == "601009"), next(iter(_options))
+)
+code = st.selectbox("选择银行", list(_options.keys()), index=list(_options).index(_default))
+code = _options[code]
 detail = get_stock_detail(code)
 
 if detail is None:
