@@ -100,6 +100,32 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     div_rows = session.execute(
         select(DividendHistory).where(DividendHistory.stock_code == stock_code)
     ).scalars().all()
+
+    # TTM 股息率：近12个月已实施每股现金分红 / as_of 前最新收盘价
+    # 与 dividend_detail_service 完全同口径（含中期分红，按除权除息日归属），
+    # 不再使用估值表回填值，保证评分与明细页展示一致。
+    latest_close = session.execute(
+        select(DailyPrice.close_price)
+        .where(
+            DailyPrice.stock_code == stock_code,
+            DailyPrice.trade_date <= as_of,
+            DailyPrice.close_price.isnot(None),
+        )
+        .order_by(DailyPrice.trade_date.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    implemented_rows = [
+        r for r in div_rows
+        if r.dividend_status and "实施" in r.dividend_status
+        and r.ex_dividend_date is not None and r.dividend_per_share is not None
+        and r.ex_dividend_date <= as_of
+    ]
+    ttm_dps = sum(
+        float(r.dividend_per_share) for r in implemented_rows
+        if as_of - timedelta(days=365) <= r.ex_dividend_date <= as_of
+    )
+    if latest_close is not None and ttm_dps > 0:
+        current_dy = ttm_dps / float(latest_close)
     impl_years = {
         int(r.fiscal_year)
         for r in div_rows
