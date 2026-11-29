@@ -24,8 +24,10 @@ from bank_thermometer.repositories import connection  # noqa: E402
 from bank_thermometer.repositories.models import (  # noqa: E402
     BankIndicators,
     BankScore,
+    DailyPrice,
     FinancialReport,
     InvestmentSignal,
+    MacroIndicators,
     Valuation,
 )
 from bank_thermometer.scoring.risk_engine import check_risk  # noqa: E402
@@ -51,6 +53,13 @@ ASSET_QUALITY_WEIGHTS = {
     "LOAN_PROVISION_RATIO": 2.0,
     "CAPITAL_ADEQUACY": 3.0,
 }
+MARKET_CYCLE_WEIGHTS = {
+    "BANK_INDEX_TREND": 3.0,
+    "RELATIVE_STRENGTH": 3.0,
+    "RATE_ENVIRONMENT": 2.0,
+    "MARKET_SENTIMENT": 2.0,
+}
+BANK_INDEX_CODE = "399986"  # 中证银行指数
 
 
 def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
@@ -130,16 +139,77 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
         "CAPITAL_ADEQUACY": higher_better_score(car, bad=0.10, good=0.15),
     }
 
+    # 市场周期：指数趋势 / 个股相对强弱 / 利率环境 / 成交情绪
+    def _closes(code: str) -> list[float]:
+        rows = session.execute(
+            select(DailyPrice.close_price)
+            .where(DailyPrice.stock_code == code, DailyPrice.trade_date <= as_of)
+            .order_by(DailyPrice.trade_date.asc())
+            .limit(200)
+        ).scalars().all()
+        return [float(v) for v in rows if v is not None]
+
+    def _momentum(prices: list[float], window: int) -> float | None:
+        if len(prices) <= window or prices[-window] == 0:
+            return None
+        return prices[-1] / prices[-window] - 1
+
+    def _amount_ratio(code: str) -> float | None:
+        rows = session.execute(
+            select(DailyPrice.amount, DailyPrice.trade_date)
+            .where(DailyPrice.stock_code == code, DailyPrice.trade_date <= as_of)
+            .order_by(DailyPrice.trade_date.asc())
+            .limit(120)
+        ).all()
+        amounts = [float(a) for a, _ in rows if a is not None]
+        if len(amounts) < 60:
+            return None
+        ma20 = sum(amounts[-20:]) / 20
+        ma60 = sum(amounts[-60:]) / 60
+        return ma20 / ma60 - 1 if ma60 else None
+
+    def _macro10y_change() -> float | None:
+        rows = session.execute(
+            select(MacroIndicators.indicator_value)
+            .where(
+                MacroIndicators.indicator_code == "CN10Y_YIELD",
+                MacroIndicators.observation_date <= as_of,
+            )
+            .order_by(MacroIndicators.observation_date.desc())
+            .limit(60)
+        ).scalars().all()
+        vals = [float(v) for v in rows if v is not None]
+        if len(vals) < 30:
+            return None
+        return vals[0] - vals[-1]  # 近60个观测值的变化
+
+    idx_closes = _closes(BANK_INDEX_CODE)
+    stock_closes = _closes(stock_code)
+    idx_trend = _momentum(idx_closes, 20)
+    stock_ret = _momentum(stock_closes, 20)
+    rate_change = _macro10y_change()
+    sentiment = _amount_ratio(BANK_INDEX_CODE)
+    mc_scores = {
+        "BANK_INDEX_TREND": higher_better_score(idx_trend, bad=-0.05, good=0.10),
+        "RELATIVE_STRENGTH": higher_better_score(
+            stock_ret - idx_trend if stock_ret is not None and idx_trend is not None else None,
+            bad=-0.05, good=0.05,
+        ),
+        "RATE_ENVIRONMENT": higher_better_score(rate_change, bad=-0.002, good=0.002),
+        "MARKET_SENTIMENT": higher_better_score(sentiment, bad=-0.1, good=0.2),
+    }
+
     val_score, val_ratio = dimension_score(val_scores, VALUATION_WEIGHTS)
     div_score, div_ratio = dimension_score(div_scores, DIVIDEND_WEIGHTS)
     fund_score, _ = dimension_score(fund_scores, FUNDAMENTAL_WEIGHTS)
     aq_score, _ = dimension_score(aq_scores, ASSET_QUALITY_WEIGHTS)
+    mc_score, _ = dimension_score(mc_scores, MARKET_CYCLE_WEIGHTS)
     dimension = {
         "valuation": val_score,
         "dividend": div_score,
         "fundamental": fund_score,
         "asset_quality": aq_score,
-        "market_cycle": None,
+        "market_cycle": mc_score,
     }
     total = round(sum(v for v in dimension.values() if v is not None), 2)
 

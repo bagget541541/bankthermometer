@@ -92,6 +92,24 @@ class AkshareAdapter:
         except Exception as e:
             raise CollectorError(f"AKShare 银行指标采集失败 {stock_code}: {e}") from e
 
+    def get_index_daily(self, index_code: str, start_date: date, end_date: date) -> pd.DataFrame:
+        """指数日线（如中证银行 399986）。AKShare 1.20.44 起 index_zh_a_hist 更名。"""
+        try:
+            return self._ak.index_zh_hist_em(
+                symbol=index_code, period="daily",
+                start_date=start_date.strftime("%Y%m%d"),
+                end_date=end_date.strftime("%Y%m%d"),
+            )
+        except Exception as e:
+            raise CollectorError(f"AKShare 指数采集失败 {index_code}: {e}") from e
+
+    def get_cn10y_yield(self, start_date: date) -> pd.DataFrame:
+        """10年期中国国债收益率（%，%列）。1.20.41 起 bond_zh_us_rate 更名。"""
+        try:
+            return self._ak.bond_zh_us_yield_em(start_date=start_date.strftime("%Y%m%d"))
+        except Exception as e:
+            raise CollectorError(f"AKShare 国债收益率采集失败: {e}") from e
+
     def get_dividend_history(self, stock_code: str) -> pd.DataFrame:
         try:
             # AKShare 更名：stock_fhps_detail → stock_fhps_detail_em
