@@ -74,11 +74,6 @@ class AkshareAdapter:
         except Exception as e:
             raise CollectorError(f"AKShare 财务采集失败 {stock_code}: {e}") from e
 
-    def get_bank_indicators(self, stock_code: str) -> pd.DataFrame:
-        # 银行经营指标（NIM/不良率/拨备覆盖率等）免费接口覆盖不完整，
-        # 首期从财务摘要提取可得字段，其余依赖定期报告人工核验。
-        return self.get_financial_report(stock_code)
-
     def get_bank_indicators(self, stock_code: str, indicator: str = "按报告期") -> pd.DataFrame:
         """东财 F10 银行监管指标：不良率/拨备/资本充足率/净息差等（含真实公告日期 NOTICE_DATE）。"""
         try:

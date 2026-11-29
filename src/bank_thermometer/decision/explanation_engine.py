@@ -20,8 +20,12 @@ def explain_score(dimension_scores: dict[str, float | None],
         label = labels.get(dim, dim)
         if score is None:
             lines.append(f"{label}：数据缺失，未评分（满分{full}）")
+        elif full <= 0:
+            # 权重为 0 或缺失时不计算强弱比例，避免除零（审查 #32）
+            lines.append(f"{label}：{score:.1f}（该维度权重为 0）")
         else:
-            strength = "较强" if score / full >= 0.75 else ("中性" if score / full >= 0.45 else "偏弱")
+            ratio = score / full
+            strength = "较强" if ratio >= 0.75 else ("中性" if ratio >= 0.45 else "偏弱")
             lines.append(f"{label}：{score:.1f}/{full}（{strength}）")
     lines.append("以上为模型分析意见，不构成投资建议。")
     return lines

@@ -145,7 +145,12 @@ class DividendHistory(Base):
     dividend_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     source: Mapped[str | None] = mapped_column(String(50), nullable=True)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
-    __table_args__ = (Index("idx_dividend_stock_year", "stock_code", "fiscal_year"),)
+    # 业务键唯一约束：同一股票同一除权除息日只能有一笔分红。
+    # 不能用 (fiscal_year, status)：同一年度可有多笔独立分红（年报+中期，除息日不同）。
+    __table_args__ = (
+        UniqueConstraint("stock_code", "ex_dividend_date", name="uq_dividend_history"),
+        Index("idx_dividend_stock_year", "stock_code", "fiscal_year"),
+    )
 
 
 class MacroIndicators(Base):
@@ -178,7 +183,14 @@ class IndicatorResults(Base):
     data_quality: Mapped[str | None] = mapped_column(String(30), nullable=True)
     model_version: Mapped[str] = mapped_column(String(30))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
-    __table_args__ = (Index("idx_indicator_results", "stock_code", "observation_date"),)
+    # 四元业务键唯一约束，重算评分不累积重复行（审查 #11）
+    __table_args__ = (
+        UniqueConstraint(
+            "stock_code", "indicator_code", "observation_date", "model_version",
+            name="uq_indicator_results",
+        ),
+        Index("idx_indicator_results", "stock_code", "observation_date"),
+    )
 
 
 class BankScore(Base):

@@ -34,8 +34,10 @@ def collect_dividend_history(stock_code: str, adapter: AkshareAdapter | None = N
 
     inserted = 0
     with connection.session_scope() as session:
+        # 幂等键与唯一约束一致：已实施分红按除权除息日；无除息日的预案按 (年度, 状态)
         existing = {
-            (r.stock_code, r.fiscal_year, r.dividend_status)
+            (r.stock_code, r.ex_dividend_date) if r.ex_dividend_date is not None
+            else (r.stock_code, "预案", r.fiscal_year, r.dividend_status)
             for r in session.execute(
                 select_dividends(session, stock_code)
             ).scalars()
@@ -47,8 +49,14 @@ def collect_dividend_history(stock_code: str, adapter: AkshareAdapter | None = N
             fiscal_year = period.year
             status = str(row.get("方案进度") or "")
             per_share = _parse_per_share(row.get("现金分红-现金分红比例"))
-            if (stock_code, fiscal_year, status) in existing:
+            ex_date = _date_or_none(row.get("除权除息日"))
+            key = (
+                (stock_code, ex_date) if ex_date is not None
+                else (stock_code, "预案", fiscal_year, status)
+            )
+            if key in existing:
                 continue
+            existing.add(key)
             session.add(
                 DividendHistory(
                     stock_code=stock_code,
@@ -56,7 +64,7 @@ def collect_dividend_history(stock_code: str, adapter: AkshareAdapter | None = N
                     dividend_per_share=per_share,
                     dividend_status=status,
                     record_date=_date_or_none(row.get("股权登记日")),
-                    ex_dividend_date=_date_or_none(row.get("除权除息日")),
+                    ex_dividend_date=ex_date,
                     payment_date=None,
                     source=f"{adapter.name}:fhps_detail_em",
                 )

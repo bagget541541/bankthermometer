@@ -99,7 +99,7 @@
 |---|---|---|
 | 第一轮 | #1 #2 #3 #4（P1） | **已修复**（2026-11-29）：市场周期取数改为 desc+limit 再反转；import_history 补 pandas/select 导入；percent_to_decimal 改显式 is_percent 参数（含负数，新增单测）；PB 曲线先过滤再同源生成 x/y。37 项单测通过，重算后市场周期三项已基于近期行情 |
 | 第二轮 | #5 #8 #9 #14 #16 | **已修复**（2026-11-29）：净利润为空时仅 PROFIT_GROWTH 置空；财报按报告期去重且同比基期须相差恰一年；年报公告日期改 +120 天并修正错误断言；股息率分位改用 TTM 回算序列同口径；扣分原因先换算为权重分值再比较。37 项单测通过，扣分原因已正常显示 |
-| 第三轮 | #10 #11 #13 #17 + P3 死代码 | 待修复 |
+| 第三轮 | #10 #11 #13 #17 + P3 | **已修复**（2026-11-29）：引擎按 URL 缓存（lru_cache），连接池单例；密码改 URL.create 编码（#26）；dividend_history / indicator_results 补业务键唯一约束（分红键为 stock_code+ex_dividend_date，同年度多笔分红不被误判重复）；首页投资状态改取 investment_status 真实状态；吸引力/中性阈值读配置；清理重复 _num / get_bank_indicators / 未用 count；trace 权重改从配置字典取（#25）；explain_score 防除零（#32）。37 项单测通过 |
 
 ## 抽查记录
 

@@ -338,22 +338,30 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     total = round(sum(v for v in dimension.values() if v is not None), 2)
 
     # 子指标明细：原始值/来源/规则/得分，供个股页展示与 indicator_results 落库
+    # 权重从配置字典按 indicator_code 取，与评分计算同源（审查 #25）
+    W = {
+        **VALUATION_WEIGHTS, **DIVIDEND_WEIGHTS, **FUNDAMENTAL_WEIGHTS,
+        **ASSET_QUALITY_WEIGHTS, **MARKET_CYCLE_WEIGHTS,
+    }
+    def _t(code, name, source, rule, raw, score):
+        return (code, name, source, rule, raw, score, W.get(code, 0.0))
+
     trace = [
-        ("PB_PERCENTILE_5Y", "PB五年历史分位", "百度估值", "分位越低得分越高（档位映射）", pb_pct, val_scores["PB_PERCENTILE_5Y"], 25.0),
-        ("DIVIDEND_YIELD_TTM", "滚动股息率(TTM)", "分红明细+收盘价（自建）", "2%~6%线性，越高越好", current_dy, div_scores["DIVIDEND_YIELD_TTM"], 8.0),
-        ("DIVIDEND_YIELD_PERCENTILE_5Y", "股息率五年分位", "分红明细+收盘价（自建）", "分位越高得分越高", dy_pct, div_scores["DIVIDEND_YIELD_PERCENTILE_5Y"], 5.0),
-        ("DIVIDEND_CONTINUITY", "近5年分红稳定性", "分红明细（含中期）", "实施分红年份数/窗口年数", continuity, div_scores["DIVIDEND_CONTINUITY"], 3.0),
-        ("DIVIDEND_RISK_PREMIUM", "股息率-10年国债溢价", "分红明细+国债收益率", "-1%~3%线性，越高越好", premium, div_scores["DIVIDEND_RISK_PREMIUM"], 2.0),
-        ("ROE", "净资产收益率(加权)", "新浪财务指标", "3%~15%线性，越高越好", roe, fund_scores["ROE"], 15.0),
-        ("PROFIT_GROWTH", "归母净利润同比", "新浪财务指标", "-5%~15%线性，越高越好", profit_growth, fund_scores["PROFIT_GROWTH"], 10.0),
-        ("NPL_RATIO", "不良贷款率", "东财F10", "0.8%~2%线性，越低越好", npl, aq_scores["NPL_RATIO"], 5.0),
-        ("PROVISION_COVERAGE", "拨备覆盖率", "东财F10", "120%~400%线性，越高越好", prov, aq_scores["PROVISION_COVERAGE"], 4.0),
-        ("LOAN_PROVISION_RATIO", "贷款拨备率", "东财F10", "1.5%~5%线性，越高越好", lprov, aq_scores["LOAN_PROVISION_RATIO"], 2.0),
-        ("CAPITAL_ADEQUACY", "资本充足率", "东财F10", "10%~15%线性，越高越好", car, aq_scores["CAPITAL_ADEQUACY"], 3.0),
-        ("BANK_INDEX_TREND", "银行板块趋势(20日)", "东财指数行情", "-5%~10%线性，越高越好", idx_trend, mc_scores["BANK_INDEX_TREND"], 3.0),
-        ("RELATIVE_STRENGTH", "个股相对强弱(20日)", "东财指数/个股行情", "-5%~5%线性，越高越好", (stock_ret - idx_trend) if stock_ret is not None and idx_trend is not None else None, mc_scores["RELATIVE_STRENGTH"], 3.0),
-        ("RATE_ENVIRONMENT", "10年国债收益率变化", "东财国债收益率", "-0.2%~0.2%线性", rate_change, mc_scores["RATE_ENVIRONMENT"], 2.0),
-        ("MARKET_SENTIMENT", "成交情绪(量比20/60)", "东财指数行情", "-10%~20%线性，越高越好", sentiment, mc_scores["MARKET_SENTIMENT"], 2.0),
+        _t("PB_PERCENTILE_5Y", "PB五年历史分位", "百度估值", "分位越低得分越高（档位映射）", pb_pct, val_scores["PB_PERCENTILE_5Y"]),
+        _t("DIVIDEND_YIELD_TTM", "滚动股息率(TTM)", "分红明细+收盘价（自建）", "2%~6%线性，越高越好", current_dy, div_scores["DIVIDEND_YIELD_TTM"]),
+        _t("DIVIDEND_YIELD_PERCENTILE_5Y", "股息率五年分位", "分红明细+收盘价（自建）", "分位越高得分越高", dy_pct, div_scores["DIVIDEND_YIELD_PERCENTILE_5Y"]),
+        _t("DIVIDEND_CONTINUITY", "近5年分红稳定性", "分红明细（含中期）", "实施分红年份数/窗口年数", continuity, div_scores["DIVIDEND_CONTINUITY"]),
+        _t("DIVIDEND_RISK_PREMIUM", "股息率-10年国债溢价", "分红明细+国债收益率", "-1%~3%线性，越高越好", premium, div_scores["DIVIDEND_RISK_PREMIUM"]),
+        _t("ROE", "净资产收益率(加权)", "新浪财务指标", "3%~15%线性，越高越好", roe, fund_scores["ROE"]),
+        _t("PROFIT_GROWTH", "归母净利润同比", "新浪财务指标", "-5%~15%线性，越高越好", profit_growth, fund_scores["PROFIT_GROWTH"]),
+        _t("NPL_RATIO", "不良贷款率", "东财F10", "0.8%~2%线性，越低越好", npl, aq_scores["NPL_RATIO"]),
+        _t("PROVISION_COVERAGE", "拨备覆盖率", "东财F10", "120%~400%线性，越高越好", prov, aq_scores["PROVISION_COVERAGE"]),
+        _t("LOAN_PROVISION_RATIO", "贷款拨备率", "东财F10", "1.5%~5%线性，越高越好", lprov, aq_scores["LOAN_PROVISION_RATIO"]),
+        _t("CAPITAL_ADEQUACY", "资本充足率", "东财F10", "10%~15%线性，越高越好", car, aq_scores["CAPITAL_ADEQUACY"]),
+        _t("BANK_INDEX_TREND", "银行板块趋势(20日)", "东财指数行情", "-5%~10%线性，越高越好", idx_trend, mc_scores["BANK_INDEX_TREND"]),
+        _t("RELATIVE_STRENGTH", "个股相对强弱(20日)", "东财指数/个股行情", "-5%~5%线性，越高越好", (stock_ret - idx_trend) if stock_ret is not None and idx_trend is not None else None, mc_scores["RELATIVE_STRENGTH"]),
+        _t("RATE_ENVIRONMENT", "10年国债收益率变化", "东财国债收益率", "-0.2%~0.2%线性", rate_change, mc_scores["RATE_ENVIRONMENT"]),
+        _t("MARKET_SENTIMENT", "成交情绪(量比20/60)", "东财指数行情", "-10%~20%线性，越高越好", sentiment, mc_scores["MARKET_SENTIMENT"]),
     ]
 
     completeness = compute_completeness(

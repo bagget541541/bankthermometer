@@ -19,11 +19,6 @@ def get_quality_summary() -> list[dict]:
         )
 
         with connection.session_scope() as session:
-            def count(model, date_col):
-                return session.scalar(
-                    select(func.count(), func.max(date_col)).where(model.stock_code.isnot(None))
-                )
-
             price_stat = session.execute(
                 select(func.count(), func.max(DailyPrice.trade_date))
             ).one()

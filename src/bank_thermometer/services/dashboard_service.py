@@ -68,6 +68,16 @@ def get_overview() -> dict:
             ).scalars().all()
             sig_map = {s.stock_code: s for s in signals}
 
+            # 投资状态中文映射（原误用风险等级标签，审查 #13）
+            STATUS_LABELS = {
+                "HIGH_ATTRACTIVE": "高吸引力",
+                "ATTRACTIVE": "有吸引力",
+                "NEUTRAL": "中性",
+                "WEAK": "偏弱",
+                "LOW_ATTRACTIVE": "低吸引力",
+                "NO_RECOMMENDATION": "暂不评估",
+            }
+
             def _position_range(sig) -> str:
                 if sig is None or sig.suggested_position_min is None:
                     return "—"
@@ -75,25 +85,33 @@ def get_overview() -> dict:
                 hi = float(sig.suggested_position_max) if sig.suggested_position_max is not None else lo
                 return f"{lo:.0%}~{hi:.0%}"
 
+            # 投资状态取 InvestmentSignal.investment_status（与投资建议同源），
+            # 无信号时回退为“—”而非误用风险等级
             latest = [
                 {
                     "代码": r.BankScore.stock_code,
                     "名称": r.stock_name,
                     "综合评分": float(r.BankScore.total_score or 0),
-                    "投资状态": _risk_label(r.BankScore.risk_level),
-                    "投资建议": action_label(
-                        sig_map.get(r.BankScore.stock_code)
-                        and sig_map[r.BankScore.stock_code].recommended_action
+                    "投资状态": (
+                        STATUS_LABELS.get(sig_map[r.BankScore.stock_code].investment_status or "", "—")
+                        if r.BankScore.stock_code in sig_map else "—"
                     ),
+                    "投资建议": action_label(
+                        sig_map[r.BankScore.stock_code].recommended_action
+                    ) if r.BankScore.stock_code in sig_map else "暂不形成建议",
                     "仓位区间": _position_range(sig_map.get(r.BankScore.stock_code)),
                     "模型版本": r.BankScore.model_version,
                 }
                 for r in rows
             ]
-            # 预警计数用原始风险等级，不受标签转换影响
+            # 预警计数用原始风险等级；吸引力/中性阈值读配置（审查 #17）
+            from bank_thermometer.config.loader import load_scoring
+            thresholds = load_scoring()["thresholds"]
             raw_levels = {r.BankScore.stock_code: r.BankScore.risk_level for r in rows}
-            attractive = sum(1 for r in latest if r["综合评分"] >= 75)
-            neutral = sum(1 for r in latest if 45 <= r["综合评分"] < 75)
+            attractive = sum(1 for r in latest if r["综合评分"] >= thresholds["attractive"])
+            neutral = sum(
+                1 for r in latest if thresholds["weak"] <= r["综合评分"] < thresholds["attractive"]
+            )
             risk_alert = sum(1 for v in raw_levels.values() if v in ("HIGH", "DATA_INVALID"))
             return {
                 "total_banks": total,

@@ -137,8 +137,3 @@ def _num(value) -> float | None:
         return None
     return float(value)
 
-
-def _num(value) -> float | None:
-    if value is None or pd.isna(value):
-        return None
-    return float(value)
