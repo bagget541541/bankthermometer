@@ -1,6 +1,6 @@
 # 项目交接文档（Handover）
 
-最后更新：2026-11-29 ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
+最后更新：2026-11-29（代码审查三轮修复后） ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
 
 ---
 
@@ -23,7 +23,8 @@ A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营�
 | 评分/风险/决策 | 完成 | 100 分制五维 15 项子指标、四级风险否决、建议带原因与失效条件、仓位区间；子指标明细落库 indicator_results |
 | Streamlit 应用 | 完成 | 6 个页面：总览/温度计/个股（含五维明细展开+股息明细）/模拟器/回测占位/数据质量 |
 | 回测 | 部分完成 | 历史时点查询、评分分组未来收益统计已有；组合策略回测未做 |
-| 测试 | 36 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决优先） |
+| 测试 | 37 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决优先、比例口径） |
+| 代码审查 | 已完成一轮 | 36 项发现，三轮修复 25 项；详见 `docs/CODE_REVIEW.md`（含未审查文件清单） |
 
 ### 评分体系（模型版本 1.0.0，权重以 `configs/indicators.yaml` 为准，配置驱动）
 
@@ -41,10 +42,10 @@ A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营�
 
 - 行情：约 1200+ 条/家（东方财富源，不复权 + 复权因子另存）
 - 估值：PB/PE 历史约 600~800 条/家（百度源；股息率列由分红自建回填，**仅作历史分位参考，评分 TTM 以分红明细实时计算为准**）
-- 财务指标：ROE/每股净资产/EPS/净利润，27 期/家（新浪源，**公告日期为“报告期+90天”保守估计**）
+- 财务指标：ROE/每股净资产/EPS/净利润，27 期/家（新浪源，**公告日期为保守估计：季报/半年报"报告期+90天"，年报"+120天"**）
 - 银行经营指标：不良率/贷款总额/不良余额/资本充足率/净息差，55~120 期/家（东财 F10 源，**NOTICE_DATE 为真实公告日期**）
 - 拨备覆盖率 = 贷款拨备率 × 贷款总额 / 不良余额（**注意：东财 LOAN_ADVANCES 是贷款和垫款总额，不是损失准备，不可直接用**）
-- 分红历史：每股分红/除权除息日/实施进度（东财源，含中期分红）
+- 分红历史：每股分红/除权除息日/实施进度（东财源，含中期分红，188 条）；**业务键为 stock_code+ex_dividend_date**（同年度可有多笔独立分红，不可用年度+状态做唯一键）
 - 银行指数（399986）日线 1673 条、10 年期国债收益率 1722 条
 - 历史评分：2024-08 至今 17 个月末 × 10 家；子指标明细 indicator_results 与评分同步落库
 
@@ -62,19 +63,19 @@ python scripts/update_daily.py         # 每日增量行情
 python scripts/calculate_scores.py     # 当日评分（--as-of 支持历史日期）
 python scripts/backfill_history_scores.py   # 月末历史评分回填
 python scripts/validate_score_groups.py     # 评分分组收益验证 → docs/reports/
-python -m pytest tests/unit -q         # 单元测试（当前 36 项）
+python -m pytest tests/unit -q         # 单元测试（当前 37 项）
 ```
 
 环境变量（.env，已在 gitignore 中）：`DB_URL`（优先）或 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`；`TUSHARE_TOKEN`（免费 token，仅分红/每日指标可用，见 §5）。
 
 ## 4. 必须遵守的工程约束（改代码前先读）
 
-1. **防未来数据泄漏**：所有历史计算必须走 `data_available_date <= as_of` 过滤；财务/经营指标的真实公告日期来自东财接口 `NOTICE_DATE`；新浪财务接口无公告日期，用“报告期+90天”保守估计并在 source 中标注。
+1. **防未来数据泄漏**：所有历史计算必须走 `data_available_date <= as_of` 过滤；财务/经营指标的真实公告日期来自东财接口 `NOTICE_DATE`；新浪财务接口无公告日期，按报告期类型保守估计（季报/半年报 +90 天，**年报 +120 天**，因年报法定截止为次年 4/30）。取"最近 N 条"数据时必须 `desc + limit 再 reverse`，直接 `asc + limit` 会取到最旧数据。
 2. **参数配置化**：评分权重、阈值、风控规则全在 `configs/*.yaml`，代码不硬编码。**修改参数必须提升 model_version**，禁止覆盖历史回测所用版本。
-3. **口径统一**：比例字段一律小数存储（1.65% → 0.0165，normalizer.percent_to_decimal）；金额一律人民币元；股票代码一律六位字符串。
+3. **口径统一**：比例字段一律小数存储（`percent_to_decimal(value, is_percent=True)`，口径由调用方按源列语义显式指定，**不按数值大小猜测**，负数同样处理）；金额一律人民币元；股票代码一律六位字符串。
 4. **缺失即降级**：关键指标（NPL/拨备/ROE）缺失 → DATA_INVALID → 不输出积极建议；非关键缺失在维度内权重重归一化。
 5. **页面不写业务逻辑**：app/ 只做展示，数据组装一律经 services 层；核心计算在 src/ 下。
-6. **每日更新幂等**：唯一键去重（行情 stock_code+trade_date；财务 stock_code+report_period+data_version），重复跑不产生脏数据。
+6. **每日更新幂等**：唯一键去重（行情 stock_code+trade_date；财务 stock_code+report_period+data_version；**分红 stock_code+ex_dividend_date**；子指标明细 stock_code+indicator_code+observation_date+model_version），重复跑不产生脏数据。
 
 ## 5. 数据源实测结论（踩坑记录，重要）
 
@@ -93,14 +94,16 @@ python -m pytest tests/unit -q         # 单元测试（当前 36 项）
 
 ## 6. 待办与迭代方向（按优先级）
 
-1. **净息差字段核对**：东财接口 NIM 已入库，但尚未与银行年报披露值抽查核对口径；建议抽查 2~3 家。
-2. **核心一级资本充足率**：东财接口只有总资本充足率（NEWCAPITALADER），核心一级暂空；若需要，从年报补充。
-3. **资产质量维度权重**：四项子指标权重合计 14，维度内重归一化到 20（已在 configs/indicators.yaml 注明）。**权重已统一为配置驱动**：`calculate_scores.py` 从 indicators.yaml 读取，改权重只改配置不改代码。
-4. **Tushare 分红历史**：限频 1 次/小时，当前分红走 AKShare；Tushare 通道代码已就绪，运行 `每日更新` 会逐步幂等补齐。
-5. **组合策略回测（Sprint 6.5/6.6）**：月度调仓、含成本的完整回测与参数稳定性报告。
-6. **评分参数回测校准**：当前阈值（85/75/60/45）是设计文档初始值，样本（现 17 个月末）积累一年以上再校准。
-7. **Streamlit 缓存**：数据量增大后补 st.cache_data / st.cache_resource。
-8. **调度器**：scheduler/ 目前是空壳，生产部署时接 APScheduler。
+1. **补审第 3 批 19 个文件**：审查时因轮次上限未覆盖 `decision/`、`scoring/`、`repositories/models.py` 等核心模块，清单见 `docs/CODE_REVIEW.md`，建议定向审查一次。
+2. **审查剩余 11 项未修**：#6 回测收益窗口不足时冒充分期收益、#7 INCOMPLETE 被改写为 INVALID、#12 BankIndicator 实体缺字段、#15/#19 分红连续性分母、#18 仓储契约、#20 风险枚举依赖声明顺序、#27 校验器缺 coerce、#29 金额函数空操作、#30 Tushare 全局清代理、#31 行情代码未标准化、#34 net_profit 实为扣非口径。详见审查文档。
+3. **净息差字段核对**：东财接口 NIM 已入库，但尚未与银行年报披露值抽查核对口径；建议抽查 2~3 家。
+4. **核心一级资本充足率**：东财接口只有总资本充足率（NEWCAPITALADER），核心一级暂空；若需要，从年报补充。
+5. **Tushare 分红历史**：限频 1 次/小时，当前分红走 AKShare；Tushare 通道已修复可用（原缺导入导致 NameError），运行 `每日更新` 会逐步幂等补齐。
+6. **组合策略回测（Sprint 6.5/6.6）**：月度调仓、含成本的完整回测与参数稳定性报告。
+7. **评分参数回测校准**：当前阈值（85/75/60/45）是设计文档初始值，样本（现 17 个月末）积累一年以上再校准。
+8. **Streamlit 缓存**：数据量增大后补 st.cache_data / st.cache_resource。
+9. **调度器**：scheduler/ 目前是空壳，生产部署时接 APScheduler。
+10. **生产迁移脚本**：表结构变更（分红/子指标表新增唯一约束）在 SQLite 已通过重建表完成；切 PostgreSQL 时 `create_all` 不会修改已存在表，需补 Alembic 迁移。
 
 ## 7. 已知问题 / 故障排查
 
@@ -111,10 +114,14 @@ python -m pytest tests/unit -q         # 单元测试（当前 36 项）
 | AKShare 报“已更名/无属性” | 版本升级改接口名 | 看报错提示的新接口名，改 akshare_adapter.py |
 | 评分全部“暂不形成建议” | 通常为关键指标缺失 | 查 bank_indicators 是否入库、data_available_date 是否 ≤ 评分日 |
 | SQLite 报 NOT NULL id | BigInteger 主键已做 with_variant 兼容 | 勿删除 models.py 中的 variant 写法 |
+| 分红入库报 UNIQUE constraint failed | 唯一键为 stock_code+ex_dividend_date，同年度多笔独立分红是正常数据；若报错说明采集器幂等键与约束不一致 | 核对 dividend_collector 的 existing 键是否与 models.py 约束一致 |
+| 市场周期/动量类指标数值异常 | 取数用了 `asc + limit` 取到最旧数据 | 改为 `desc + limit` 后 `reversed`，见 calculate_scores._closes |
+| 密码含特殊字符导致连库失败 | 已改 URL.create 自动编码 | 若仍失败，检查 .env 中是否有多余引号/空格 |
 
 ## 8. 关键文件索引
 
 - `TASKS.md` — 全量开发清单（Sprint 1-7，含完成状态）
+- `docs/CODE_REVIEW.md` — **代码审查报告**：36 项发现、三轮修复状态、未审查文件清单、剩余待修项
 - `docs/mvp_validation.md` — 最小 MVP 验证记录
 - `docs/deployment.md` — 部署文档（Docker/备份/故障处理）
 - `docs/reports/score_group_returns.md` — 评分分组收益验证报告
