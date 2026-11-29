@@ -1,0 +1,130 @@
+# 指标定义（评分维度与指标权重，与《产品需求》第3章一致）
+dimensions:
+  valuation:
+    name: 估值吸引力
+    weight: 25
+    indicators:
+      - code: PB_PERCENTILE_5Y
+        name: PB五年历史分位
+        weight: 12
+        direction: lower_better
+      - code: PB_INDUSTRY_PERCENTILE
+        name: PB相对行业分位
+        weight: 5
+        direction: lower_better
+      - code: PB_SAFETY_MARGIN
+        name: PB估值安全边际
+        weight: 5
+        direction: lower_better
+      - code: PE_PERCENTILE_5Y
+        name: PE历史分位
+        weight: 3
+        direction: lower_better
+  dividend:
+    name: 股息吸引力
+    weight: 20
+    indicators:
+      - code: DIVIDEND_YIELD_TTM
+        name: 当前滚动股息率
+        weight: 8
+        direction: higher_better
+      - code: DIVIDEND_YIELD_PERCENTILE_5Y
+        name: 股息率五年历史分位
+        weight: 5
+        direction: higher_better
+      - code: DIVIDEND_CONTINUITY
+        name: 分红连续性
+        weight: 3
+        direction: higher_better
+      - code: DIVIDEND_CAPACITY
+        name: 现金分红能力
+        weight: 2
+        direction: higher_better
+      - code: DIVIDEND_RISK_PREMIUM
+        name: 股息风险溢价
+        weight: 2
+        direction: higher_better
+  fundamental:
+    name: 基本面质量
+    weight: 25
+    indicators:
+      - code: ROE
+        name: 净资产收益率
+        weight: 7
+        direction: higher_better
+      - code: NIM
+        name: 净息差
+        weight: 6
+        direction: higher_better
+      - code: REVENUE_GROWTH
+        name: 营收增长
+        weight: 4
+        direction: higher_better
+      - code: PROFIT_GROWTH
+        name: 净利润增长
+        weight: 4
+        direction: higher_better
+      - code: COST_INCOME_RATIO
+        name: 成本收入比
+        weight: 2
+        direction: lower_better
+      - code: CORE_TIER1_RATIO
+        name: 核心一级资本充足率
+        weight: 2
+        direction: higher_better
+  asset_quality:
+    name: 资产质量
+    weight: 20
+    indicators:
+      - code: NPL_RATIO
+        name: 不良贷款率
+        weight: 5
+        direction: lower_better
+      - code: SPECIAL_MENTION_RATIO
+        name: 关注类贷款比例
+        weight: 3
+        direction: lower_better
+      - code: PROVISION_COVERAGE
+        name: 拨备覆盖率
+        weight: 4
+        direction: higher_better
+      - code: LOAN_PROVISION_RATIO
+        name: 贷款拨备率
+        weight: 2
+        direction: higher_better
+      - code: CAPITAL_ADEQUACY
+        name: 资本充足率
+        weight: 3
+        direction: higher_better
+      - code: RISK_EXPOSURE
+        name: 房地产及地方融资平台风险
+        weight: 3
+        direction: lower_better
+  market_cycle:
+    name: 市场与周期
+    weight: 10
+    indicators:
+      - code: BANK_INDEX_TREND
+        name: 银行板块趋势
+        weight: 3
+        direction: higher_better
+      - code: RELATIVE_STRENGTH
+        name: 个股相对强弱
+        weight: 3
+        direction: higher_better
+      - code: RATE_ENVIRONMENT
+        name: 利率环境
+        weight: 2
+        direction: higher_better
+      - code: MARKET_SENTIMENT
+        name: 成交与市场情绪
+        weight: 2
+        direction: higher_better
+
+# 缺失值策略
+missing_policy:
+  critical_indicators:
+    - NPL_RATIO
+    - PROVISION_COVERAGE
+    - ROE
+  non_critical_renormalize: true

@@ -1,0 +1,40 @@
+[project]
+name = "bank-thermometer"
+version = "0.1.0"
+description = "A股银行股投资温度计系统：数据采集、五维评分、投资建议与历史回测"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "sqlalchemy>=2.0",
+    "psycopg2-binary>=2.9",
+    "alembic>=1.13",
+    "pydantic>=2.0",
+    "pyyaml>=6.0",
+    "akshare>=1.14",
+    "apscheduler>=3.10",
+    "streamlit>=1.35",
+    "plotly>=5.20",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+    "ruff",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

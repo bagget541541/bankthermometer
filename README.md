@@ -1,0 +1,66 @@
+# A股银行股投资温度计系统
+
+面向A股银行股的量化投资研究系统：数据采集 → 指标计算 → 五维评分（投资温度）→ 投资建议 → 收益模拟 → 历史回测。
+
+## 研究范围
+
+首期10家银行（股份制银行、城商行、农商行），见 `configs/banks.yaml`。
+首期端到端闭环先跑通：招商银行、兴业银行、宁波银行、江苏银行。
+
+## 技术栈
+
+- Python 3.10+ / Pandas / NumPy
+- PostgreSQL 16 + SQLAlchemy 2.x + Alembic
+- 数据源：AKShare（主）、Tushare（补充），适配器模式隔离
+- 应用：Streamlit + Plotly
+- 调度：APScheduler
+- 测试：Pytest
+
+## 快速开始
+
+```bash
+# 1. 安装依赖
+pip install -e ".[dev]"
+
+# 2. 配置环境变量（数据库连接等）
+cp .env.example .env
+
+# 3. 启动 PostgreSQL（或使用 docker compose up -d db）
+# 4. 初始化数据库
+python scripts/init_db.py
+
+# 5. 导入历史数据
+python scripts/import_history.py
+
+# 6. 计算评分
+python scripts/calculate_scores.py
+
+# 7. 启动应用
+streamlit run app/main.py
+```
+
+## 项目结构
+
+核心业务代码位于 `src/bank_thermometer/`：
+
+- `collectors/` 数据源适配与采集（AKShare/Tushare）
+- `processors/` 数据标准化与质量检查
+- `repositories/` 数据库访问层
+- `indicators/` 指标计算引擎（估值、股息、基本面、资产质量、市场周期）
+- `scoring/` 五维评分引擎与风险引擎
+- `decision/` 投资建议与仓位建议
+- `simulator/` 收益情景模拟
+- `backtest/` 历史回测
+- `services/` 应用层业务服务
+- `scheduler/` 定时任务
+
+`app/` 只负责 Streamlit 界面；业务参数在 `configs/`；测试在 `tests/`。
+
+## 开发约定
+
+详见 `TASKS.md` 与《软件工程设计与开发实施规范.md》。要点：
+
+- 所有历史计算必须支持 `as_of_date`，禁止未来数据泄漏。
+- 评分参数全部配置化，不硬编码。
+- 所有数据保留来源、采集时间、公告日期、可用日期。
+- 每个功能完成后运行测试并提交 Git。

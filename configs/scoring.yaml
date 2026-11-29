@@ -1,0 +1,33 @@
+# 评分参数（修改必须产生新 model_version）
+model_version: "1.0.0"
+
+total_weights:
+  valuation: 25
+  dividend: 20
+  fundamental: 25
+  asset_quality: 20
+  market_cycle: 10
+
+# 综合得分 → 投资状态阈值（待回测验证的初始参数）
+thresholds:
+  excellent: 85
+  attractive: 75
+  neutral: 60
+  weak: 45
+
+data_quality:
+  normal: 0.90
+  warning: 0.80
+
+score_range:
+  min: 0
+  max: 100
+
+# PB历史分位分段评分（分位下限 → 得分）
+pb_percentile_scoring:
+  - [0.0, 100]
+  - [0.1, 90]
+  - [0.2, 75]
+  - [0.4, 60]
+  - [0.6, 40]
+  - [0.8, 20]

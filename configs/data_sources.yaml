@@ -1,0 +1,25 @@
+# 数据源配置
+sources:
+  akshare:
+    enabled: true
+    priority: 1
+  tushare:
+    enabled: false   # 按接口权限决定是否启用
+    priority: 2
+
+# 每类数据的默认数据源
+defaults:
+  daily_price: akshare
+  valuation: akshare
+  financial_report: akshare
+  dividend_history: akshare
+  macro_indicators: akshare
+
+# 采集失败重试策略
+retry:
+  max_attempts: 3
+  backoff_seconds: [5, 15, 45]
+
+benchmark_index:
+  bank_index: "399986"   # 中证银行指数（代码待接入时验证）
+  hs300: "000300"

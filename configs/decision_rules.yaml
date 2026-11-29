@@ -1,0 +1,57 @@
+# 投资建议规则与仓位约束
+# 状态: WATCH / INITIAL_BUILD / ADD_POSITION / HOLD / REDUCE / EXIT_REVIEW / NO_RECOMMENDATION
+
+position_constraints:
+  single_stock_max: 0.25      # 单只银行占策略资金上限
+  min_cash_ratio: 0.20        # 最低现金比例
+  high_risk_position_cap: 0.10
+
+position_by_status:
+  WATCH: [0.0, 0.10]
+  INITIAL_BUILD: [0.10, 0.20]
+  ADD_POSITION: [0.20, 0.40]
+  HOLD: null
+  REDUCE: null
+  EXIT_REVIEW: null
+  NO_RECOMMENDATION: null
+
+score_actions:
+  - min_score: 85
+    action: ADD_POSITION
+    status: HIGH_ATTRACTIVE
+  - min_score: 75
+    action: INITIAL_BUILD
+    status: ATTRACTIVE
+  - min_score: 60
+    action: HOLD
+    status: NEUTRAL
+  - min_score: 45
+    action: WATCH
+    status: WEAK
+  - min_score: 0
+    action: REDUCE
+    status: LOW_ATTRACTIVE
+
+# 风险否决优先级高于评分
+risk_overrides:
+  DATA_INVALID: NO_RECOMMENDATION
+  HIGH: EXIT_REVIEW
+  WATCH: HOLD    # 综合评分保留，但降低积极程度
+
+# 规则条件以Python函数实现（见 decision/signal_engine.py），配置只登记规则ID与启用状态
+rules:
+  - rule_id: A
+    name: low_valuation_high_dividend
+    enabled: true
+  - rule_id: B
+    name: low_valuation_bad_fundamental
+    enabled: true
+  - rule_id: C
+    name: high_valuation_stable_fundamental
+    enabled: true
+  - rule_id: D
+    name: valuation_reversion
+    enabled: true
+  - rule_id: E
+    name: fundamental_market_deterioration
+    enabled: true
