@@ -1,0 +1,51 @@
+"""数据标准化：所有数据入库前统一口径（见工程设计 7.1）。
+
+- 比例字段统一小数存储：1.65% → 0.0165
+- 金额统一人民币元
+- 股票代码统一六位字符串
+- 日期统一 date 类型
+"""
+
+import pandas as pd
+
+
+def normalize_stock_code(code: str) -> str:
+    """统一为六位字符串代码。"""
+    code = str(code).strip().split(".")[0]
+    return code.zfill(6)
+
+
+def percent_to_decimal(value: float | None) -> float | None:
+    """百分数转小数：1.65 表示 1.65% → 0.0165。
+
+    银行经营指标常见两种口径，约定：绝对值大于 0.5 的比例字段视为百分数口径。
+    """
+    if value is None or pd.isna(value):
+        return None
+    value = float(value)
+    if value > 0.5:
+        return value / 100.0
+    return value
+
+
+def normalize_dates(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    for col in columns:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], errors="coerce").dt.date
+    return df
+
+
+def normalize_units(df: pd.DataFrame, percent_columns: list[str]) -> pd.DataFrame:
+    """统一比例字段为小数口径。"""
+    for col in percent_columns:
+        if col in df.columns:
+            df[col] = df[col].apply(percent_to_decimal)
+    return df
+
+
+def normalize_amount_to_yuan(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    """金额统一为元（假设源数据为元；若为万元/亿元由采集层先行换算标注）。"""
+    for col in columns:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce") 
+    return df
