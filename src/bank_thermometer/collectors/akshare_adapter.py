@@ -64,9 +64,12 @@ class AkshareAdapter:
         except Exception as e:
             raise CollectorError(f"AKShare 估值采集失败 {stock_code}: {e}") from e
 
-    def get_financial_report(self, stock_code: str) -> pd.DataFrame:
+    def get_financial_report(self, stock_code: str, start_year: str = "2020") -> pd.DataFrame:
         try:
-            df = self._ak.stock_financial_abstract(symbol=stock_code)
+            # 逐期财务指标（含报告期"日期"列、加权ROE、每股净资产、EPS、净利润）
+            df = self._ak.stock_financial_analysis_indicator(
+                symbol=stock_code, start_year=start_year
+            )
             return df
         except Exception as e:
             raise CollectorError(f"AKShare 财务采集失败 {stock_code}: {e}") from e

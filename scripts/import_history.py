@@ -11,6 +11,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from bank_thermometer.collectors.financial_collector import (
+    collect_bank_indicators,
+    collect_financial_report,
+)
 from bank_thermometer.collectors.price_collector import collect_daily_price  # noqa: E402
 from bank_thermometer.collectors.retry import with_retry  # noqa: E402
 from bank_thermometer.config.loader import load_banks  # noqa: E402
@@ -96,6 +100,14 @@ def main() -> None:
             with_retry(lambda c=code: import_valuation(c), task_name=f"valuation_{code}")
         except Exception as e:
             logger.error("%s 估值导入失败：%s", code, e)
+        try:
+            with_retry(
+                lambda c=code: collect_financial_report(c, start_year="2020"),
+                task_name=f"financial_{code}",
+            )
+            collect_bank_indicators(code)
+        except Exception as e:
+            logger.error("%s 财务指标导入失败：%s", code, e)
 
 
 if __name__ == "__main__":

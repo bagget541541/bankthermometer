@@ -23,10 +23,12 @@ from bank_thermometer.processors.quality_checker import compute_completeness  # 
 from bank_thermometer.repositories import connection  # noqa: E402
 from bank_thermometer.repositories.models import (  # noqa: E402
     BankScore,
+    FinancialReport,
     InvestmentSignal,
     Valuation,
 )
 from bank_thermometer.scoring.risk_engine import check_risk  # noqa: E402
+from bank_thermometer.scoring.normalizer import higher_better_score  # noqa: E402
 from bank_thermometer.scoring.scorer import (  # noqa: E402
     dimension_score,
     status_from_score,
@@ -35,9 +37,10 @@ from bank_thermometer.utils.logger import get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 
-# MVP 维度权重：估值 25 / 股息 20，其余维度待银行经营指标入库后启用
+# MVP 维度权重：估值 25 / 股息 20 / 基本面 25（ROE 先行），资产质量与市场周期待数据
 VALUATION_WEIGHTS = {"PB_PERCENTILE_5Y": 25.0}
 DIVIDEND_WEIGHTS = {"DIVIDEND_YIELD_TTM": 20.0}
+FUNDAMENTAL_WEIGHTS = {"ROE": 25.0}
 
 
 def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
@@ -62,19 +65,33 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     val_scores = {"PB_PERCENTILE_5Y": (1 - pb_pct) * 100 if pb_pct is not None else None}
     div_scores = {"DIVIDEND_YIELD_TTM": dy_pct * 100 if dy_pct is not None else None}
 
+    # 基本面：ROE，仅使用 as_of_date 时已公告的财务报告
+    report = session.execute(
+        select(FinancialReport)
+        .where(
+            FinancialReport.stock_code == stock_code,
+            FinancialReport.data_available_date <= as_of,
+        )
+        .order_by(FinancialReport.report_period.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    roe = float(report.roe) if report is not None and report.roe is not None else None
+    fund_scores = {"ROE": higher_better_score(roe, bad=0.03, good=0.15)}
+
     val_score, val_ratio = dimension_score(val_scores, VALUATION_WEIGHTS)
     div_score, div_ratio = dimension_score(div_scores, DIVIDEND_WEIGHTS)
+    fund_score, _ = dimension_score(fund_scores, FUNDAMENTAL_WEIGHTS)
     dimension = {
         "valuation": val_score,
         "dividend": div_score,
-        "fundamental": None,
+        "fundamental": fund_score,
         "asset_quality": None,
         "market_cycle": None,
     }
     total = round(sum(v for v in dimension.values() if v is not None), 2)
 
     completeness = compute_completeness(
-        {"PB": current_pb, "DIVIDEND_YIELD": current_dy, "ROE": None, "NPL_RATIO": None}, stock_code
+        {"PB": current_pb, "DIVIDEND_YIELD": current_dy, "ROE": roe, "NPL_RATIO": None}, stock_code
     )
     risk_level, _ = check_risk(npl_ratio=None, critical_missing=True)
     # MVP 阶段经营指标未入库，完整度按可得指标重算
