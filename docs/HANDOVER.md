@@ -1,0 +1,111 @@
+# 项目交接文档（Handover）
+
+最后更新：2026-11-29 ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
+
+---
+
+## 1. 项目是什么
+
+A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营数据，按五维评分（估值 25 + 股息 20 + 基本面 25 + 资产质量 20 + 市场周期 10，满分 100）计算投资温度，经独立风险引擎否决后生成分级投资建议，并支持收益模拟与历史回测验证。
+
+**定位**：研究辅助工具，模型输出建议但不自动交易；所有建议必须可追溯、可复现。
+
+## 2. 当前状态（截至交接日）
+
+### 已完成并验证
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| 工程骨架 |完成| src/bank_thermometer 模块化单体，configs 与代码分离 |
+| 数据库 | 完成 | SQLAlchemy 11 张核心表；支持 PostgreSQL（生产）与 SQLite（开发/演示，DB_URL 覆盖） |
+| 数据采集 | 完成 | AKShare（主）+ Tushare（补充）；幂等入库、3 次递增重试、失败不覆盖有效数据 |
+| 指标引擎 | 完成 | 五维指标全部支持 as_of_date 防未来数据泄漏 |
+| 评分/风险/决策 | 完成 | 100 分制、四级风险否决、建议带原因与失效条件、仓位区间 |
+| Streamlit 应用 | 完成 | 6 个页面：总览/温度计/个股/模拟器/回测占位/数据质量 |
+| 回测 | 部分完成 | 历史时点查询、评分分组未来收益统计已有；组合策略回测未做 |
+| 测试 | 36 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决优先） |
+
+### 数据现状（SQLite dev.db，10 家银行）
+
+- 行情：约 1200+ 条/家（东方财富源，不复权 + 复权因子另存）
+- 估值：PB/PE 历史约 600~800 条/家（百度源；**股息率列曾置空，已由下述分红自建回填**）
+- 财务指标：ROE/每股净资产/EPS/净利润，27 期/家（新浪源，**公告日期为“报告期+90天”保守估计**）
+- 银行经营指标：不良率/贷款总额/贷款损失准备/资本充足率/净息差，55~120 期/家（东财 F10 源，**NOTICE_DATE 为真实公告日期**）
+- 分红历史：每股分红/除权除息日/实施进度（东财源）
+- 银行指数（399986）日线 1673 条、10 年期国债收益率 1722 条
+- 历史评分：2024-08 至今 17 个月末 × 10 家
+
+## 3. 如何运行
+
+```powershell
+# 日常使用（Windows 双击）
+启动应用.bat      # Streamlit → http://localhost:8501
+每日更新.bat      # ①行情估值增量 → ②当日评分 → ③历史月末评分回填（幂等）
+
+# 命令行等价（PowerShell 需先 $env:DB_URL="sqlite:///dev.db"）
+python scripts/init_db.py              # 建表 + 研究池（10家）
+python scripts/import_history.py       # 历史行情/估值/财务/分红全量导入
+python scripts/update_daily.py         # 每日增量行情
+python scripts/calculate_scores.py     # 当日评分（--as-of 支持历史日期）
+python scripts/backfill_history_scores.py   # 月末历史评分回填
+python scripts/validate_score_groups.py     # 评分分组收益验证 → docs/reports/
+python -m pytest tests/unit -q         # 单元测试（当前 36 项）
+```
+
+环境变量（.env，已在 gitignore 中）：`DB_URL`（优先）或 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`；`TUSHARE_TOKEN`（免费 token，仅分红/每日指标可用，见 §5）。
+
+## 4. 必须遵守的工程约束（改代码前先读）
+
+1. **防未来数据泄漏**：所有历史计算必须走 `data_available_date <= as_of` 过滤；财务/经营指标的真实公告日期来自东财接口 `NOTICE_DATE`；新浪财务接口无公告日期，用“报告期+90天”保守估计并在 source 中标注。
+2. **参数配置化**：评分权重、阈值、风控规则全在 `configs/*.yaml`，代码不硬编码。**修改参数必须提升 model_version**，禁止覆盖历史回测所用版本。
+3. **口径统一**：比例字段一律小数存储（1.65% → 0.0165，normalizer.percent_to_decimal）；金额一律人民币元；股票代码一律六位字符串。
+4. **缺失即降级**：关键指标（NPL/拨备/ROE）缺失 → DATA_INVALID → 不输出积极建议；非关键缺失在维度内权重重归一化。
+5. **页面不写业务逻辑**：app/ 只做展示，数据组装一律经 services 层；核心计算在 src/ 下。
+6. **每日更新幂等**：唯一键去重（行情 stock_code+trade_date；财务 stock_code+report_period+data_version），重复跑不产生脏数据。
+
+## 5. 数据源实测结论（踩坑记录，重要）
+
+| 接口 | 状态 | 说明 |
+|---|---|---|
+| `stock_zh_a_hist_em` | 可用 | 行情。原名 stock_zh_a_hist 已更名（1.20.46） |
+| `index_zh_hist_em` | 可用 | 指数行情。原名 index_zh_a_hist 已更名（1.20.44） |
+| `stock_zh_valuation_baidu` | 部分可用 | PB 可取；**“股息率”指标返回 NoneType 会报错**，故股息率改由分红明细自建 |
+| `stock_fhps_detail_em` | 可用 | 分红明细。原名 stock_fhps_detail 已更名 |
+| `stock_financial_analysis_indicator`（新浪） | 可用 | ROE/每股净资产/EPS/净利润，无公告日期 |
+| `stock_financial_analysis_indicator_em`（东财，**symbol 需带 .SH/.SZ 后缀**） | 可用 | **银行监管指标全在这里**：NONPERLOAN/LOAN_ADVANCES/NON_PERFORMING_LOAN/LOAN_PROVISION_RATIO/NEWCAPITALADER/NET_INTEREST_MARGIN + NOTICE_DATE |
+| Tushare `dividend`/`daily_basic` | 可用但限频 | 1 次/小时（dividend）、1 次/分钟（daily_basic）；适配器已做绕过代理与限频解耦 |
+| Tushare `fina_indicator`/`income`/`balancesheet` | **无权限** | 免费档积分不足 |
+
+**AKShare 已安装版本 1.20.70，接口频繁更名**——报“已更名”或“无属性”时先看报错提示的新接口名。
+
+## 6. 待办与迭代方向（按优先级）
+
+1. **净息差字段核对**：东财接口 NIM 已入库，但与银行年报披露值抽查核对过口径吗？建议抽查 2~3 家。
+2. **核心一级资本充足率**：东财接口只有总资本充足率（NEWCAPITALADER），核心一级暂空；若需要，从年报补充。
+3. **Tushare 分红历史**：限频 1 次/小时，当前分红走 AKShare；Tushare 通道代码已就绪，运行 `每日更新` 会逐步幂等补齐。
+4. **组合策略回测（Sprint 6.5/6.6）**：月度调仓、含成本的完整回测与参数稳定性报告。
+5. **评分参数回测校准**：当前阈值（85/75/60/45）是设计文档的初始值，样本（现 17 个月末）积累一年以上再校准。
+6. **Streamlit 缓存**：数据量增大后补 st.cache_data / st.cache_resource。
+7. **调度器**：scheduler/ 目前是空壳，生产部署时接 APScheduler。
+
+## 7. 已知问题 / 故障排查
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| GitHub push 报 Connection reset | 本机网络访问 GitHub 不稳定 | 本地提交均在，稍后 `git push origin main` |
+| Tushare 报“频率超限” | 免费档限频极严 | 代码已解耦，跳过即可，下次幂等补齐 |
+| AKShare 报“已更名/无属性” | 版本升级改接口名 | 看报错提示的新接口名，改 akshare_adapter.py |
+| 评分全部“暂不形成建议” | 通常为关键指标缺失 | 查 bank_indicators 是否入库、data_available_date 是否 ≤ 评分日 |
+| SQLite 报 NOT NULL id | BigInteger 主键已做 with_variant 兼容 | 勿删除 models.py 中的 variant 写法 |
+
+## 8. 关键文件索引
+
+- `TASKS.md` — 全量开发清单（Sprint 1-7，含完成状态）
+- `docs/mvp_validation.md` — 最小 MVP 验证记录
+- `docs/deployment.md` — 部署文档（Docker/备份/故障处理）
+- `docs/reports/score_group_returns.md` — 评分分组收益验证报告
+- `configs/*.yaml` — 全部业务参数（banks/indicators/scoring/decision_rules/data_sources）
+- `src/bank_thermometer/collectors/` — 采集层（akshare/tushare 适配器 + 各采集器）
+- `src/bank_thermometer/scoring/ decision/` — 评分、风险、决策引擎
+- `scripts/` — 运维脚本（init_db/import_history/update_daily/calculate_scores/backfill/validate）
+- 两份原始需求文档（产品需求与技术概要设计 / 软件工程设计与开发实施规范）在仓库根目录，**改架构前先读**。
