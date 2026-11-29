@@ -1,12 +1,13 @@
 """财务与银行经营指标采集：保留公告日期，防止未来数据泄漏。
 
 数据来源（AKShare 免费接口实测，版本 1.20.70）：
-- stock_financial_analysis_indicator：ROE(加权)、每股净资产、每股收益、净利润（含报告期）
-- 银行专属指标（净息差/不良率/拨备覆盖率/资本充足率）免费接口不覆盖，
-  需 Tushare 或人工从定期报告导入。
+- stock_financial_analysis_indicator（新浪）：ROE(加权)、每股净资产、每股收益、净利润（含报告期，无公告日期）
+- stock_financial_analysis_indicator_em（东财，代码带后缀）：银行监管指标
+  （净息差/不良率/贷款拨备率/资本充足率），含真实公告日期 NOTICE_DATE
 
-公告日期说明：该接口不含公告日期，采用报告期末+90天作为保守估计
-（真实公告只可能早于该日期，用于评分时会晚于实际可用时间，不会引入未来数据）。
+公告日期说明（新浪财务指标）：接口不含公告日期，采用保守估计——
+季报/半年报按报告期末 +90 天，年报按 +120 天（年报法定披露截止为次年 4/30，+90 天不保守）。
+估计值是"可能的最晚披露日"，用于回测时 data_available_date <= as_of 可保证不早于真实公告日。
 """
 
 from datetime import date, timedelta
@@ -47,8 +48,9 @@ def collect_financial_report(stock_code: str, start_year: str = "2020",
         }
         for _, row in df.iterrows():
             period = row["report_period"]
-            # 公告日期保守估计：报告期末+90天
-            announcement = period + timedelta(days=90)
+            # 公告日期保守估计：季报/半年报 +90 天，年报 +120 天
+            # （年报法定披露截止为次年 4/30，+90 天不保守，会导致未来数据泄漏，审查 #9）
+            announcement = period + timedelta(days=120 if period.month == 12 else 90)
             if (stock_code, period, 1) in existing:
                 continue
             session.add(

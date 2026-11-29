@@ -84,7 +84,6 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
             break
 
     pb_pct = percentile_of(pb_values[:-1], current_pb) if current_pb is not None and pb_values else None
-    dy_pct = percentile_of(dy_values[:-1], current_dy) if current_dy is not None and dy_values else None
 
     val_scores = {"PB_PERCENTILE_5Y": (1 - pb_pct) * 100 if pb_pct is not None else None}
 
@@ -119,6 +118,38 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     )
     if latest_close is not None and ttm_dps > 0:
         current_dy = ttm_dps / float(latest_close)
+
+    # 股息率五年分位：样本序列用同一 TTM 口径回算（审查 #14）
+    # 对估值窗口内每个交易日，按"该日前12个月已实施分红 / 该日收盘价"计算，
+    # 与 current_dy 完全同口径；排除 as_of 当日，避免当前值留在样本中。
+    impl_sorted = sorted(implemented_rows, key=lambda r: r.ex_dividend_date)
+    close_map = dict(
+        session.execute(
+            select(DailyPrice.trade_date, DailyPrice.close_price)
+            .where(
+                DailyPrice.stock_code == stock_code,
+                DailyPrice.trade_date <= as_of,
+                DailyPrice.close_price.isnot(None),
+            )
+            .order_by(DailyPrice.trade_date.asc())
+        ).all()
+    )
+    dy_series: list[float] = []
+    for v in window:
+        td = v.trade_date
+        if td >= as_of or td not in close_map or close_map[td] is None:
+            continue
+        dps = sum(
+            float(r.dividend_per_share) for r in impl_sorted
+            if td - timedelta(days=365) <= r.ex_dividend_date <= td
+        )
+        if dps > 0:
+            dy_series.append(dps / float(close_map[td]))
+    dy_pct = (
+        percentile_of(dy_series, current_dy)
+        if current_dy is not None and len(dy_series) >= 30
+        else None
+    )
     impl_years = {
         int(r.fiscal_year)
         for r in div_rows
@@ -165,21 +196,29 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
             FinancialReport.stock_code == stock_code,
             FinancialReport.data_available_date <= as_of,
         )
-        .order_by(FinancialReport.report_period.desc())
-        .limit(8)
+        .order_by(FinancialReport.report_period.desc(), FinancialReport.data_version.desc())
+        .limit(16)
     ).scalars().all()
+    # 每个报告期只保留 data_version 最大的一行（排除更正/重述旧版本，审查 #8）
+    _seen: set = set()
+    reports = [r for r in reports if not (r.report_period in _seen or _seen.add(r.report_period))][:8]
     roe = float(reports[0].roe) if reports and reports[0].roe is not None else None
     profit_growth = None
     if reports:
         latest_r = reports[0]
-        for r in reports[1:]:
-            if (
-                latest_r.report_period.month == r.report_period.month
-                and r.net_profit is not None
-                and float(r.net_profit) != 0
-            ):
-                profit_growth = float(latest_r.net_profit) / float(r.net_profit) - 1
-                break
+        if latest_r.net_profit is None:
+            pass  # 最新报告净利润缺失，PROFIT_GROWTH 置空（审查 #5）
+        else:
+            for r in reports[1:]:
+                # 同比基期须与最新报告期相差恰好一年，避免拿同一期的不同版本相除（审查 #8）
+                if (
+                    (latest_r.report_period.year - r.report_period.year) == 1
+                    and latest_r.report_period.month == r.report_period.month
+                    and r.net_profit is not None
+                    and float(r.net_profit) != 0
+                ):
+                    profit_growth = float(latest_r.net_profit) / float(r.net_profit) - 1
+                    break
     fund_scores = {
         "ROE": higher_better_score(roe, bad=0.03, good=0.15),
         "PROFIT_GROWTH": higher_better_score(profit_growth, bad=-0.05, good=0.15),

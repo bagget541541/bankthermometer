@@ -55,16 +55,22 @@ def _fmt(value, fmt: str) -> str:
 
 
 def _deduct_reason(score, weight) -> str:
-    """扣分原因：得分与满分差距超过 20% 时标注，便于定位失分点。"""
+    """扣分原因：先把 0-100 制得分换算为权重分值再比较（审查 #16）。
+
+    indicator_results.score 为 0~100 制，weight 为权重分值（如 5 分）；
+    实际贡献 = score/100 × weight，必须用贡献值与满分比较，量纲才一致。
+    """
     if score is None:
         return "数据缺失，该指标未计分（维度内重归一化）"
-    s = float(score)
     w = float(weight)
-    if s >= w * 0.8:
+    earned = float(score) / 100.0 * w
+    if w <= 0:
         return ""
-    if s >= w * 0.5:
-        return f"扣 {w - s:.1f} 分：指标表现中性偏弱"
-    return f"扣 {w - s:.1f} 分：指标表现偏弱，为维度主要失分点"
+    if earned >= w * 0.8:
+        return ""
+    if earned >= w * 0.5:
+        return f"扣 {w - earned:.1f} 分：指标表现中性偏弱"
+    return f"扣 {w - earned:.1f} 分：指标表现偏弱，为维度主要失分点"
 
 
 def get_indicator_detail(stock_code: str, as_of: date | None = None) -> dict:
