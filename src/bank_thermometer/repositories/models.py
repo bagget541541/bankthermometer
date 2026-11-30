@@ -98,7 +98,7 @@ class FinancialReport(Base):
     total_assets: Mapped[float | None] = mapped_column(Numeric(24, 4), nullable=True)
     total_equity: Mapped[float | None] = mapped_column(Numeric(24, 4), nullable=True)
     source: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    data_version: Mapped[int] = mapped_column(Numeric(5), default=1)
+    data_version: Mapped[int] = mapped_column(Integer, default=1)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     __table_args__ = (
         UniqueConstraint("stock_code", "report_period", "data_version", name="uq_financial_report"),
@@ -134,7 +134,7 @@ class DividendHistory(Base):
         BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
     )
     stock_code: Mapped[str] = mapped_column(String(10))
-    fiscal_year: Mapped[int] = mapped_column(Numeric(5))
+    fiscal_year: Mapped[int] = mapped_column(Integer)
     dividend_per_share: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
     dividend_total: Mapped[float | None] = mapped_column(Numeric(24, 4), nullable=True)
     proposal_date: Mapped[datetime | None] = mapped_column(Date, nullable=True)
@@ -233,6 +233,10 @@ class InvestmentSignal(Base):
     invalidation_conditions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     model_version: Mapped[str | None] = mapped_column(String(30), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    # 业务键唯一约束：重跑评分流水线不累积重复信号行（补审 #39）
+    __table_args__ = (
+        UniqueConstraint("stock_code", "signal_date", "model_version", name="uq_investment_signal"),
+    )
 
 
 class ModelConfig(Base):

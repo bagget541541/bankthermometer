@@ -32,6 +32,9 @@ def pb_percentile_score(pb_percentile: float | None) -> float | None:
     if pb_percentile is None:
         return None
     thresholds = [list(t) for t in table]
+    if not thresholds:
+        # 配置期报错而非运行期 IndexError（补审 #38）
+        raise ValueError("configs/scoring.yaml 中 pb_percentile_scoring 配置为空或缺失")
     score = thresholds[0][1]
     for lower, s in thresholds:
         if pb_percentile >= lower:

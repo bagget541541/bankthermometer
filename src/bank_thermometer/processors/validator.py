@@ -34,8 +34,8 @@ def validate_financial(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     issues: list[str] = []
     if "report_period" in df.columns and df.empty is False:
         valid_periods = {3, 6, 9, 12}
-        months = pd.to_datetime(df["report_period"]).dt.month
-        bad = ~months.isin(valid_periods)
+        months = pd.to_datetime(df["report_period"], errors="coerce").dt.month
+        bad = ~months.isin(valid_periods) | months.isna()
         if bad.any():
             issues.append(f"报告期不符合披露规则 {int(bad.sum())} 条")
     if "bvps" in df.columns:
@@ -52,7 +52,9 @@ def validate_dividend(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
         if bad.any():
             issues.append(f"每股分红为负 {int(bad.fillna(False).sum())} 条")
     if {"record_date", "ex_dividend_date"}.issubset(df.columns):
-        bad = pd.to_datetime(df["ex_dividend_date"]) < pd.to_datetime(df["record_date"])
+        ex = pd.to_datetime(df["ex_dividend_date"], errors="coerce")
+        rec = pd.to_datetime(df["record_date"], errors="coerce")
+        bad = (ex < rec) & ex.notna() & rec.notna()
         if bad.any():
             issues.append(f"除权除息日早于股权登记日 {int(bad.fillna(False).sum())} 条")
     return df, issues

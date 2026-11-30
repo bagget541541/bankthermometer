@@ -10,7 +10,6 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from bank_thermometer.backtest.execution import get_valuation_as_of
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -20,15 +19,26 @@ HOLDING_PERIODS = [3, 6, 9, 12]  # 月
 
 def future_returns(price_series: pd.Series, as_of_date: date,
                    periods: list[int] = HOLDING_PERIODS) -> dict[str, float | None]:
-    """计算 as_of_date 之后 N 个月的收益（含分红除权用复权价口径）。"""
+    """计算 as_of_date 之后 N 个月的收益（含分红除权用复权价口径）。
+
+    口径说明：基准价为 as_of_date 当日（或之前最近一日）收盘价，仅用于
+    分组收益分析；不可直接用作模拟成交（模拟须以信号后首个可交易日价格成交，
+    见模块头执行口径）。
+    """
     out: dict[str, float | None] = {}
-    if price_series.empty:
+    hist = price_series.loc[:as_of_date]
+    if hist.empty:
         return {f"{p}m": None for p in periods}
-    base = price_series.loc[:as_of_date].iloc[-1]
+    base = hist.iloc[-1]
     for p in periods:
         target = as_of_date + timedelta(days=p * 30)
-        window = price_series.loc[as_of_date:target]
-        out[f"{p}m"] = (window.iloc[-1] / base - 1) if len(window) > 1 else None
+        # 仅用 as_of 之后的价格；目标期末附近（±30天）无价格视为窗口不足，
+        # 返回 None，不以短期收益冒充分期收益（审查 #6）
+        future = price_series.loc[as_of_date + timedelta(days=1):target]
+        if future.empty or future.index[-1] < target - timedelta(days=30):
+            out[f"{p}m"] = None
+        else:
+            out[f"{p}m"] = future.iloc[-1] / base - 1
     return out
 
 

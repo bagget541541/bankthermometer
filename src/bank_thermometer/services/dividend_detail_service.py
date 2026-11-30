@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.repositories import connection
 from bank_thermometer.repositories.models import DailyPrice, DividendHistory, MacroIndicators
 from bank_thermometer.utils.logger import get_logger
@@ -23,6 +24,7 @@ def _is_implemented(status: str | None) -> bool:
     return bool(status) and IMPLEMENTED in status
 
 
+@cache_data
 def get_dividend_detail(stock_code: str, as_of: date | None = None) -> dict | None:
     as_of = as_of or date.today()
     try:
@@ -83,14 +85,16 @@ def get_dividend_detail(stock_code: str, as_of: date | None = None) -> dict | No
         payout = (latest_dps / price) if price and latest_dps else None
 
         # 近5年稳定性：窗口内实施分红的年份数 / 覆盖年数
+        # 覆盖年数 = min(5, as_of 年 - 首条分红记录年份 + 1)，上市不足 5 年不被系统性低估（审查 #19）
         win_start = as_of - timedelta(days=365 * 5)
         impl_years = sorted({
             int(r.fiscal_year) for r in implemented
             if win_start <= r.ex_dividend_date <= as_of
         })
         if impl_years:
-            span = max(impl_years[-1] - impl_years[0] + 1, len(impl_years))
-            continuity = min(len(impl_years) / span, 1.0)
+            first_record_year = min(int(r.fiscal_year) for r in rows)
+            coverage = min(5, max(as_of.year - first_record_year + 1, 1))
+            continuity = len(impl_years) / coverage
         else:
             continuity = None
 

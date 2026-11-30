@@ -18,9 +18,15 @@ from bank_thermometer.domain.exceptions import CollectorError
 
 
 def _disable_proxy() -> None:
-    os.environ["NO_PROXY"] = "*"
-    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-        os.environ.pop(k, None)
+    """将 Tushare 主机加入 NO_PROXY 直连名单，不再全局清空代理变量（审查 #30）。
+
+    原实现直接 pop HTTP(S)_PROXY，会破坏同进程内其他采集器的代理设置；
+    api.waditu.com 为国内直连，仅需对其绕过代理。
+    """
+    existing = os.environ.get("NO_PROXY", "")
+    hosts = {h.strip() for h in existing.split(",") if h.strip()}
+    hosts.update({"api.waditu.com", "waditu.com"})
+    os.environ["NO_PROXY"] = ",".join(sorted(hosts))
 
 
 class TushareAdapter:

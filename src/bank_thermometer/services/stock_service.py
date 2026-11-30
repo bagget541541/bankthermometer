@@ -1,10 +1,12 @@
 """个股详情服务：估值曲线、股息、基本面数据组装。"""
 
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
+@cache_data
 def get_stock_detail(stock_code: str) -> dict | None:
     try:
         from sqlalchemy import select

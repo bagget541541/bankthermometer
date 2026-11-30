@@ -1,6 +1,6 @@
 # 项目交接文档（Handover）
 
-最后更新：2026-11-29（代码审查三轮修复后） ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
+最后更新：2026-11-30（第 3 批补审完成 + 剩余未修项全部修复）  ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
 
 ---
 
@@ -22,8 +22,8 @@ A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营�
 | 指标引擎 | 完成 | 五维指标全部支持 as_of_date 防未来数据泄漏 |
 | 评分/风险/决策 | 完成 | 100 分制五维 15 项子指标、四级风险否决、建议带原因与失效条件、仓位区间；子指标明细落库 indicator_results |
 | Streamlit 应用 | 完成 | 6 个页面：总览/温度计/个股（含五维明细展开+股息明细）/模拟器/回测占位/数据质量 |
-| 回测 | 部分完成 | 历史时点查询、评分分组未来收益统计已有；组合策略回测未做 |
-| 测试 | 37 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决优先、比例口径） |
+| 回测 | 已完成 | 评分分组收益统计（6.4）；组合策略回测：月度调仓/执行价/成本/基准比较/阈值参数稳定性（6.5/6.6），报告见 `docs/reports/portfolio_backtest.md` |
+| 测试 | 45 项单元测试全部通过 | 含关键验收测试（可复现性、防泄漏、风险否决、比例口径、组合回测） |
 | 代码审查 | 已完成一轮 | 36 项发现，三轮修复 25 项；详见 `docs/CODE_REVIEW.md`（含未审查文件清单） |
 
 ### 评分体系（模型版本 1.0.0，权重以 `configs/indicators.yaml` 为准，配置驱动）
@@ -63,7 +63,7 @@ python scripts/update_daily.py         # 每日增量行情
 python scripts/calculate_scores.py     # 当日评分（--as-of 支持历史日期）
 python scripts/backfill_history_scores.py   # 月末历史评分回填
 python scripts/validate_score_groups.py     # 评分分组收益验证 → docs/reports/
-python -m pytest tests/unit -q         # 单元测试（当前 37 项）
+python -m pytest tests/unit -q         # 单元测试（当前 45 项）
 ```
 
 环境变量（.env，已在 gitignore 中）：`DB_URL`（优先）或 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`；`TUSHARE_TOKEN`（免费 token，仅分红/每日指标可用，见 §5）。
@@ -94,14 +94,14 @@ python -m pytest tests/unit -q         # 单元测试（当前 37 项）
 
 ## 6. 待办与迭代方向（按优先级）
 
-1. **补审第 3 批 19 个文件**：审查时因轮次上限未覆盖 `decision/`、`scoring/`、`repositories/models.py` 等核心模块，清单见 `docs/CODE_REVIEW.md`，建议定向审查一次。
-2. **审查剩余 11 项未修**：#6 回测收益窗口不足时冒充分期收益、#7 INCOMPLETE 被改写为 INVALID、#12 BankIndicator 实体缺字段、#15/#19 分红连续性分母、#18 仓储契约、#20 风险枚举依赖声明顺序、#27 校验器缺 coerce、#29 金额函数空操作、#30 Tushare 全局清代理、#31 行情代码未标准化、#34 net_profit 实为扣非口径。详见审查文档。
+1. ~~补审第 3 批 19 个文件~~ **已完成**（2026-11-30）：定向 deep 审查 26 个文件，新增 10 项发现（P2×4、P3×6）并全部修复，见 `docs/CODE_REVIEW.md` "第 3 批补审"节。
+2. ~~审查剩余 11 项未修~~ **已全部修复**（2026-11-30）：#7、#18 随第 3 批补审修复，其余 #6/#12/#15/#19/#20/#27/#29/#30/#31/#34 见 `docs/CODE_REVIEW.md` "剩余未修项收尾"节。审查发现全部清零。
 3. **净息差字段核对**：东财接口 NIM 已入库，但尚未与银行年报披露值抽查核对口径；建议抽查 2~3 家。
 4. **核心一级资本充足率**：东财接口只有总资本充足率（NEWCAPITALADER），核心一级暂空；若需要，从年报补充。
 5. **Tushare 分红历史**：限频 1 次/小时，当前分红走 AKShare；Tushare 通道已修复可用（原缺导入导致 NameError），运行 `每日更新` 会逐步幂等补齐。
-6. **组合策略回测（Sprint 6.5/6.6）**：月度调仓、含成本的完整回测与参数稳定性报告。
+6. ~~组合策略回测（Sprint 6.5/6.6）~~ **已完成**（2026-11-30）：`backtest/portfolio.py` + `scripts/run_portfolio_backtest.py`，45 项单测通过。当前高阈值（75/80）下因单只上限 25% 长期重现金而跑输基准，属设计约束所致；参数稳定性与阈值校准待样本积累（见下条）。
 7. **评分参数回测校准**：当前阈值（85/75/60/45）是设计文档初始值，样本（现 17 个月末）积累一年以上再校准。
-8. **Streamlit 缓存**：数据量增大后补 st.cache_data / st.cache_resource。
+8. ~~Streamlit 缓存~~ **已完成**（2026-11-30）：`services/cache.py` 兼容包装（无 Streamlit 环境退化为直调），6 个服务读函数加 `st.cache_data(ttl=300s)`；"每日更新"完成后可 `streamlit cache clear` 或等 TTL 过期。
 9. **调度器**：scheduler/ 目前是空壳，生产部署时接 APScheduler。
 10. **生产迁移脚本**：表结构变更（分红/子指标表新增唯一约束）在 SQLite 已通过重建表完成；切 PostgreSQL 时 `create_all` 不会修改已存在表，需补 Alembic 迁移。
 

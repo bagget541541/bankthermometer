@@ -30,10 +30,14 @@ class BaseIndicator:
         stock_code: str,
         observation_date: date,
         raw_value: float | None,
-        data_quality: DataQuality = DataQuality.VALID,
+        data_quality: DataQuality | None = None,
     ) -> dict:
-        if raw_value is None:
+        if raw_value is None and data_quality is None:
+            # 仅当调用方未显式指定质量档位时才回退 INVALID；
+            # 调用方传 INCOMPLETE（样本尚缺）不应被改写（审查 #7）
             data_quality = DataQuality.INVALID
+        elif data_quality is None:
+            data_quality = DataQuality.VALID
         return {
             "stock_code": stock_code,
             "indicator_code": self.indicator_code,

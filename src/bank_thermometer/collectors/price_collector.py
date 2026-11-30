@@ -38,6 +38,7 @@ def collect_daily_price(
     stock_code: str, start_date: date, end_date: date, adapter: AkshareAdapter | None = None
 ) -> int:
     """采集并入库行情，返回新增条数。"""
+    stock_code = normalize_stock_code(stock_code)  # 幂等键统一六位口径（审查 #31）
     if adapter is None:
         adapter = AkshareAdapter()
     raw = adapter.get_daily_price(stock_code, start_date, end_date)

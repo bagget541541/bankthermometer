@@ -44,7 +44,11 @@ def normalize_units(df: pd.DataFrame, percent_columns: list[str]) -> pd.DataFram
 
 
 def normalize_amount_to_yuan(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """金额统一为元（假设源数据为元；若为万元/亿元由采集层先行换算标注）。"""
+    """金额列统一为元并数值化（审查 #29）。
+
+    当前各数据源金额列均为元口径，本函数只做 to_numeric 数值化（脏值置空），
+    不做单位换算；若未来接入万元/亿元口径的源，须由采集层先行换算为元再入库。
+    """
     for col in columns:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce") 

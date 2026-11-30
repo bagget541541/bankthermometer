@@ -1,5 +1,6 @@
 """总览服务：首页数据组装。数据库不可用时返回空结构而非报错中断。"""
 
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -16,6 +17,7 @@ def _risk_label(risk_level: str | None) -> str:
     return RISK_LABELS.get(risk_level or "", risk_level or "")
 
 
+@cache_data
 def get_overview() -> dict:
     try:
         from bank_thermometer.domain.enums import action_label

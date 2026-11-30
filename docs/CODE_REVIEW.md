@@ -2,7 +2,7 @@
 
 审查日期：2026-11-29 ｜ 审查范围：`1eafb98..HEAD`（23 个提交，60 个文件，+3894 行）
 审查方式：自动化深度审查（code_review，deep）+ 人工抽查核实关键项
-审查覆盖：3/4 批次完成；**第 3 批（decision/signal_engine.py … repositories/models.py，19 个文件）因轮次上限未完成**，以下为已覆盖部分的结论。
+审查覆盖：**3/4 批次完成 → 第 3 批已补审完成**（2026-11-30，定向 deep 审查 26 个文件，新增 10 项发现并全部修复，见 §第 3 批补审）。
 
 ## 总体结论
 
@@ -107,9 +107,47 @@
 - **#2 已核实**：`scripts/import_history.py` 顶部仅 `import sys`、`import time`，无 `pandas` 与 `sqlalchemy.select`；`import_tushare_dividend` 内确实使用二者。
 - 其余条目基于审查器报告，未逐条人工验证，修复时建议先写复现用例。
 
+## 第 3 批补审（2026-11-30，已完成并修复）
+
+定向 deep 审查 `decision/`、`scoring/`、`indicators/`、`backtest/`、`repositories/`、`domain/`、`utils/`（26 个文件），新增 10 项发现，全部修复。37 项单测通过。
+
+| # | 级别 | 位置 | 问题 | 修复 |
+|---|---|---|---|---|
+| 37 | P2 | `scoring/risk_engine.py` | NPL/核心一级阈值硬编码，违反参数配置化约束 | 移入 `configs/scoring.yaml` 的 `risk` 节，常量仅作回退 |
+| 38 | P2 | `backtest/engine.py:27` | 评分日早于首条行情时 `loc[:as_of_date]` 空切片 → IndexError，中断整个分组统计 | 先切片后判空，空切片按各期 None 降级 |
+| 39 | P2 | `indicators/base.py:35-36` | `result` 把调用方显式传入的 INCOMPLETE 强制改写为 INVALID（即原 #7，本轮修复） | 仅当调用方未指定质量档位时才回退 INVALID |
+| 40 | P2 | `indicators/valuation.py:13-15` | `PBIndicator` 把序列当单行字典消费，与兄弟指标契约冲突（即原 #18，本轮修复） | 统一按行列表取最后一行 |
+| 41 | P3 | `backtest/engine.py:13` | 死导入 `get_valuation_as_of` | 删除 |
+| 42 | P3 | `scoring/normalizer.py:31-35` | `pb_percentile_scoring` 配置为空时裸 IndexError | 显式校验非空并抛可读配置错误 |
+| 43 | P3 | `repositories/models.py:218-236` | `investment_signal` 表缺业务键唯一约束，重跑不幂等 | 补 `uq_investment_signal`（stock_code+signal_date+model_version） |
+| 44 | P3 | `utils/logger.py:23-24` | `log_config_summary` 名不符实（不打日志） | 改名 `get_config_summary` |
+| 45 | P3 | `repositories/models.py:101,137` | `data_version`/`fiscal_year` int 字段映射 Numeric(5)，读回为 Decimal | 改为 Integer |
+| 46 | P3 | `backtest/engine.py` | `future_returns` 基准价与模块头"不得用信号当日收盘价"口径不一致 | 维持分析口径，docstring 显式声明差异 |
+
+注：#37 阈值仅从代码迁入配置，数值未变，评分结果与 model_version 1.0.0 一致，无需升版。
+
+## 剩余未修项收尾（2026-11-30，已全部修复）
+
+原"剩余 11 项未修"（#7、#18 已随第 3 批补审修复）中的其余 9 项本轮收尾：
+
+| # | 位置 | 修复 |
+|---|---|---|
+| 6 | `backtest/engine.py` | future_returns 仅用 as_of 之后且距目标期末 ±30 天内的价格；窗口不足返回 None，不再以短期收益冒充分期收益。原 `test_3m_and_12m` 断言的即缺陷行为，已按新口径改写并补窗口不足用例 |
+| 12 | `domain/entities.py` | BankIndicator 补 `loan_provision_ratio` 字段，LoanProvisionRatioIndicator 不再恒取 None |
+| 15 | `indicators/dividend.py` | 分红连续性分母改为 min(5, 数据覆盖年数)（首条分红记录年份起算），上市不足 5 年不被系统性低估；仓储未提供覆盖信息时回退 5 |
+| 19 | `dividend_detail_service.py` | 稳定性分母同口径：min(5, as_of 年 − 首条分红记录年份 + 1)，仅 1 年记录不再显示 100% |
+| 20 | `scoring/risk_engine.py` | 风险等级比较改用显式严重度映射 `_SEVERITY`，不依赖枚举声明顺序 |
+| 27 | `processors/validator.py` | 两处 `pd.to_datetime` 补 `errors="coerce"`，脏日期记为异常条目而非崩溃 |
+| 29 | `processors/normalizer.py` | `normalize_amount_to_yuan` 无调用方，docstring 改为如实描述"仅数值化、不做单位换算"并注明口径约定 |
+| 30 | `collectors/tushare_adapter.py` | 不再全局清空代理变量，改为把 api.waditu.com 追加进 NO_PROXY 直连名单 |
+| 31 | `collectors/price_collector.py` | 入库前先 `normalize_stock_code`，幂等键统一六位口径 |
+| 34 | `collectors/financial_collector.py` | net_profit 实存扣非净利润，入库处补口径注释（PROFIT_GROWTH 同口径） |
+
+修复后 38 项单测全部通过（新增窗口不足用例 1 项）。
+
 ## 审查局限
 
-- 第 3 批 19 个文件未完成审查，**其中可能还有未发现的问题**。未覆盖文件清单如下（按模块分组），建议后续对 `decision/`、`scoring/`、`repositories/models.py` 做定向审查：
+- ~~第 3 批 19 个文件未完成审查~~ **已于 2026-11-30 补审完成**（见"第 3 批补审"节）。原未覆盖清单：
 
 | 模块 | 未审查文件 |
 |---|---|

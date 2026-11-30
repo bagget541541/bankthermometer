@@ -20,5 +20,6 @@ def get_logger(name: str) -> logging.Logger:
     return logger
 
 
-def log_config_summary() -> dict:
+def get_config_summary() -> dict:
+    """返回配置摘要字典（不产生日志输出）。"""
     return get_settings()

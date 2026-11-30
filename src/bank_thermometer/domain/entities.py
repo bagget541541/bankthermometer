@@ -38,6 +38,7 @@ class BankIndicator:
     npl_ratio: float | None = None
     special_mention_ratio: float | None = None
     provision_coverage: float | None = None
+    loan_provision_ratio: float | None = None
     capital_adequacy_ratio: float | None = None
     core_tier1_ratio: float | None = None
 

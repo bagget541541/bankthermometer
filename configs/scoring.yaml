@@ -23,6 +23,12 @@ score_range:
   min: 0
   max: 100
 
+# 风险引擎阈值（独立于评分，第一版初始参数；阈值即监管口径，调整不改变评分权重）
+risk:
+  npl_watch: 0.02        # 不良率关注阈值
+  npl_high: 0.04         # 不良率高风险阈值
+  core_tier1_low: 0.085  # 核心一级资本充足率监管红线附近
+
 # PB历史分位分段评分（分位下限 → 得分）
 pb_percentile_scoring:
   - [0.0, 100]

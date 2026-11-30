@@ -62,6 +62,8 @@ def collect_financial_report(stock_code: str, start_year: str = "2020",
                     roe=percent_to_decimal(_num(row.get("加权净资产收益率(%)"))),
                     bvps=_num(row.get("每股净资产_调整后(元)")),
                     eps=_num(row.get("摊薄每股收益(元)")),
+                    # 口径说明（审查 #34）：新浪财务接口取"扣除非经常性损益后的净利润"，
+                    # net_profit 字段实际存扣非口径；增长计算（PROFIT_GROWTH）亦基于该口径
                     net_profit=_num(row.get("扣除非经常性损益后的净利润(元)")),
                     source=f"{adapter.name}:financial_indicator(公告日期为估计值)",
                     data_version=1,

@@ -41,15 +41,28 @@ class DividendYieldPercentileIndicator(BaseIndicator):
 
 
 class DividendContinuityIndicator(BaseIndicator):
-    """分红连续性：过去五年实际实施现金分红的年份占比。"""
+    """分红连续性：窗口内实际实施现金分红的年份占比。
+
+    分母 = min(5, 数据覆盖年数)（按首条分红记录年份起算，含未实施预案），
+    上市不足五年的银行不被系统性低估（审查 #15）；仓储未提供覆盖信息时分母取 5。
+    """
 
     indicator_code = "DIVIDEND_CONTINUITY"
+    years = 5
 
     def calculate(self, stock_code: str, as_of_date: date, repository) -> dict:
-        implemented_years = repository.get_implemented_dividend_years(stock_code, as_of_date, years=5)
+        implemented_years = repository.get_implemented_dividend_years(
+            stock_code, as_of_date, years=self.years
+        )
         if implemented_years is None:
             return self.result(stock_code, as_of_date, None, DataQuality.INVALID)
-        return self.result(stock_code, as_of_date, implemented_years / 5.0)
+        denominator = float(self.years)
+        get_first_year = getattr(repository, "get_first_dividend_year", None)
+        if get_first_year is not None:
+            first_year = get_first_year(stock_code, as_of_date)
+            if first_year is not None:
+                denominator = float(min(self.years, max(as_of_date.year - first_year + 1, 1)))
+        return self.result(stock_code, as_of_date, implemented_years / denominator)
 
 
 class DividendRiskPremiumIndicator(BaseIndicator):

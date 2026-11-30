@@ -10,8 +10,9 @@ class PBIndicator(BaseIndicator):
     indicator_code = "PB"
 
     def calculate(self, stock_code: str, as_of_date: date, repository) -> dict:
-        current = repository.get_valuation_series(stock_code, as_of_date, years=0)
-        pb = float(current["pb"]) if current is not None and current.get("pb") is not None else None
+        # get_valuation_series 统一返回行字典列表（与兄弟指标同口径，审查 #18）
+        rows = repository.get_valuation_series(stock_code, as_of_date, years=0)
+        pb = float(rows[-1]["pb"]) if rows and rows[-1].get("pb") is not None else None
         return self.result(stock_code, as_of_date, pb)
 
 

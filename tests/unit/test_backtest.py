@@ -35,10 +35,18 @@ class TestFutureReturns:
 
     def test_3m_and_12m(self):
         panel = self._panel()
-        rets = future_returns(panel, date(2026, 6, 1))
+        # 样本覆盖到 2027-02-04，12 个月窗口完整（审查 #6 修复后的口径）
+        rets = future_returns(panel, date(2026, 1, 15))
         assert rets["3m"] is not None
         assert rets["12m"] is not None
         assert rets["12m"] > rets["3m"]  # 单调上涨序列
+
+    def test_insufficient_window_returns_none(self):
+        # 审查 #6：目标期不足时返回 None，不得用短期收益冒充分期收益
+        panel = self._panel()
+        rets = future_returns(panel, date(2026, 6, 1))
+        assert rets["3m"] is not None
+        assert rets["12m"] is None
 
     def test_empty_panel(self):
         rets = future_returns(pd.Series(dtype=float), date(2026, 6, 1))

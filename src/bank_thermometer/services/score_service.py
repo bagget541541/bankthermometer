@@ -1,10 +1,12 @@
 """温度计页面服务：研究池五维评分表。"""
 
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
+@cache_data
 def get_thermometer_table() -> "pd.DataFrame":
     try:
         import pandas as pd

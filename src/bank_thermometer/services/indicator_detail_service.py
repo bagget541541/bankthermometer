@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from bank_thermometer.repositories import connection
 from bank_thermometer.repositories.models import IndicatorResults
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -73,6 +74,7 @@ def _deduct_reason(score, weight) -> str:
     return f"扣 {w - earned:.1f} 分：指标表现偏弱，为维度主要失分点"
 
 
+@cache_data
 def get_indicator_detail(stock_code: str, as_of: date | None = None) -> dict:
     """返回 {维度名: [行dict...]}，每行含子指标/原始值/来源/规则/得分/满分/扣分原因。"""
     with connection.session_scope() as session:

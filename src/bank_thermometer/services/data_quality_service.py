@@ -1,10 +1,12 @@
 """数据质量状态服务。"""
 
+from bank_thermometer.services.cache import cache_data
 from bank_thermometer.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
+@cache_data
 def get_quality_summary() -> list[dict]:
     try:
         from sqlalchemy import func, select
