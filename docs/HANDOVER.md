@@ -1,6 +1,14 @@
 # 项目交接文档（Handover）
 
-最后更新：2026-11-30（第 3 批补审完成 + 剩余未修项全部修复）  ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
+最后更新：2026-12-02（每日行情切换 Tushare；补齐每日 PB 更新）  ｜ 当前版本：v0.1.0 ｜ 模型版本：1.0.0
+
+### 2026-12-02 数据源调整（优先于下文旧记录）
+
+1. 当前账户 120 积分：每日及单股票更新行情使用 Tushare `daily`，不请求 `daily_basic`、`adj_factor` 或分红接口；不自动回退东方财富。官方标准权限：`daily` 最低 120 积分、50 次/分钟；`daily_basic` 与 `adj_factor` 至少 2000 积分。此前免费账户补充接口实测记录不代表通用权限。
+2. `configs/data_sources.yaml` 已启用 Tushare，`daily_price: tushare`、`valuation: akshare`。`.env` 需配置 `TUSHARE_TOKEN`，适配器直接传入 Token，不写用户目录 `tk.csv`；项目依赖已包含 tushare。
+3. Tushare 不复权收盘价直接入库；`vol` 映射 `volume`（与原 AKShare 一致，单位为手），`amount` 千元乘 1000 转元；复权因子缺失保留空值，不伪造。
+4. `scripts/update_daily.py` 实际执行最近 7 天行情、百度 PB 增量、自建股息率回填；不新增财务或分红采集。股息率依赖库内已有已实施分红明细，仍需定期单独维护分红数据。行情与估值独立执行，任一任务异常返回退出码 1，bat 停止后续评分，避免报假成功。`scripts/update_single.py` 只更新行情。
+5. 入库按股票代码和交易日期幂等，保留已有记录；百度 PB 与原数据交叉使用前应关注口径一致性。本次未更改模型规则或权重。官方权限文档：https://tushare.pro/document/1?doc_id=290 。
 
 ---
 
@@ -55,8 +63,10 @@ A股银行股投资温度计：自动采集 10 家银行的市场/财务/经营�
 # 日常使用（Windows 双击）
 启动应用.bat      # Streamlit → http://localhost:8501
 每日更新.bat      # ①行情估值增量 → ②当日评分 → ③历史月末评分回填（幂等）
+单股票更新.bat    # 限流恢复后先验证一只（默认 600036，可传参或输入代码）；只试 1 次不自动重试
 
 # 命令行等价（PowerShell 需先 $env:DB_URL="sqlite:///dev.db"）
+python scripts/update_single.py 000001   # 单只股票增量更新（可加第二参数指定回看天数，默认 7）
 python scripts/init_db.py              # 建表 + 研究池（10家）
 python scripts/import_history.py       # 历史行情/估值/财务/分红全量导入
 python scripts/update_daily.py         # 每日增量行情
@@ -66,7 +76,7 @@ python scripts/validate_score_groups.py     # 评分分组收益验证 → docs/
 python -m pytest tests/unit -q         # 单元测试（当前 45 项）
 ```
 
-环境变量（.env，已在 gitignore 中）：`DB_URL`（优先）或 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`；`TUSHARE_TOKEN`（免费 token，仅分红/每日指标可用，见 §5）。
+环境变量（.env，已在 gitignore 中）：`DB_URL`（优先）或 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`；`TUSHARE_TOKEN`（当前 120 积分用于 daily 日行情，见文首数据源调整）。
 
 ## 4. 必须遵守的工程约束（改代码前先读）
 
@@ -91,6 +101,8 @@ python -m pytest tests/unit -q         # 单元测试（当前 45 项）
 | Tushare `fina_indicator`/`income`/`balancesheet` | **无权限** | 免费档积分不足 |
 
 **AKShare 已安装版本 1.20.70，接口频繁更名**——报“已更名”或“无属性”时先看报错提示的新接口名。
+
+**东方财富 push2 行情限流（2026-11-30 实测）**：`stock_zh_a_hist_em` 底层是东财 push2 接口，短时间内请求过多会封 IP。首次限流约 5 分钟恢复，**反复触发后实测 1.5 小时以上仍未解除**（报错文本里的"40 分钟以上"是保守值）。等待期间继续请求会延长封禁。已做的防抖（`scripts/update_daily.py`）：① 股票之间固定间隔 10 秒（`REQUEST_INTERVAL_SECONDS`，仍频繁触发可调大到 20–30 秒）；② 行情重试退避从 5/15/45 秒改为 60/180/300 秒（`with_retry` 的 `backoff_seconds` 参数）。重度限流时不要反复重跑，静默数小时或换网络（出口 IP 被拉黑时手机热点可绕过）。
 
 ## 6. 待办与迭代方向（按优先级）
 
@@ -117,6 +129,10 @@ python -m pytest tests/unit -q         # 单元测试（当前 45 项）
 | 分红入库报 UNIQUE constraint failed | 唯一键为 stock_code+ex_dividend_date，同年度多笔独立分红是正常数据；若报错说明采集器幂等键与约束不一致 | 核对 dividend_collector 的 existing 键是否与 models.py 约束一致 |
 | 市场周期/动量类指标数值异常 | 取数用了 `asc + limit` 取到最旧数据 | 改为 `desc + limit` 后 `reversed`，见 calculate_scores._closes |
 | 密码含特殊字符导致连库失败 | 已改 URL.create 自动编码 | 若仍失败，检查 .env 中是否有多余引号/空格 |
+| 每日更新批量报 push2 断开连接 | 东财行情接口 IP 限流；逐只无间隔请求+快速重试触发，等待期继续请求会延长封禁（实测重度时 1.5 小时+） | 静默数小时或换网络后重跑；防抖已内置（股票间 10 秒间隔 + 60/180/300 秒退避），仍触发则调大 REQUEST_INTERVAL_SECONDS |
+| 双击 .bat 闪退（报"此时不应有 :"等乱码命令） | ① `if (...)` 括号块内 `set /p` 提示文字含未转义括号，右括号被当成块结束；② .bat 为 LF（Unix）换行 | 提示文字括号需写成 `^(...^)`；换行统一 CRLF。三个 .bat 已于 2026-12-01 修复，新建 .bat 时注意（编辑工具勿改回 LF） |
+
+**已解决（2026-12-02）**：平安银行（000001）此前因东方财富限流漏更，已通过 Tushare 补入 3 条行情。混合数据源全量更新退出码为 0，10 家银行行情与 PB 最新日期均为 2026-12-02，当日 10 家评分完成。单元测试 49 项通过（含新增 4 项：成交额单位与幂等、坏行情回滚、PB 窗口过滤与保留历史、采集失败退出码）。后续双击「每日更新.bat」按新数据源执行。
 
 ## 8. 关键文件索引
 

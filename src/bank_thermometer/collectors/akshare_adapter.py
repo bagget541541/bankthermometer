@@ -50,6 +50,9 @@ class AkshareAdapter:
                 symbol=stock_code, indicator="市净率", period="全部"
             )
             df = pb.rename(columns={"value": "pb", "date": "trade_date"})
+            # 每日增量只取 PB，股息率由分红明细自建，无需请求已知不可用的指标。
+            if start_date is not None or end_date is not None:
+                return df
             try:
                 dy = self._ak.stock_zh_valuation_baidu(
                     symbol=stock_code, indicator="股息率", period="全部"

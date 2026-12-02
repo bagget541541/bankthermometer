@@ -9,6 +9,7 @@ from datetime import date
 import pandas as pd
 
 from bank_thermometer.collectors.akshare_adapter import AkshareAdapter
+from bank_thermometer.collectors.base import BaseDataAdapter
 from bank_thermometer.processors.normalizer import normalize_dates, normalize_stock_code
 from bank_thermometer.repositories import connection
 from bank_thermometer.repositories.models import DailyPrice
@@ -35,7 +36,7 @@ def _standardize(df: pd.DataFrame, stock_code: str) -> pd.DataFrame:
 
 
 def collect_daily_price(
-    stock_code: str, start_date: date, end_date: date, adapter: AkshareAdapter | None = None
+    stock_code: str, start_date: date, end_date: date, adapter: BaseDataAdapter | None = None
 ) -> int:
     """采集并入库行情，返回新增条数。"""
     stock_code = normalize_stock_code(stock_code)  # 幂等键统一六位口径（审查 #31）
@@ -60,8 +61,13 @@ def collect_daily_price(
         }
         for _, row in df.iterrows():
             trade_date = row.get("trade_date")
-            if trade_date is None or (stock_code, trade_date) in existing:
+            if pd.isna(trade_date) or not start_date <= trade_date <= end_date:
                 continue
+            if (stock_code, trade_date) in existing:
+                continue
+            if _num(row.get("close")) is None or float(row["close"]) <= 0:
+                raise ValueError(f"无效收盘价 {stock_code} {trade_date}")
+            existing.add((stock_code, trade_date))
             session.add(
                 DailyPrice(
                     stock_code=stock_code,

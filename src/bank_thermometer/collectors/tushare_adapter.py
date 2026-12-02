@@ -1,6 +1,8 @@
 """Tushare 适配器（补充数据源）。
 
-免费 token 可用接口（实测 2026-11-29）：
+权限以账户实际开通状态为准：120 积分支持 daily 未复权日线；
+daily_basic / adj_factor 按官方文档至少需要 2000 积分。
+以下为此前账户的补充接口实测记录（不代表 120 积分标准权限）：
 - dividend 分红（含除权除息日、实施进度）
 - daily_basic 每日指标（pb/pe_ttm/dv_ttm 股息率TTM）
 - trade_cal 交易日历、cn_gdp 等宏观
@@ -38,18 +40,23 @@ class TushareAdapter:
         _disable_proxy()
         import tushare as ts
 
-        ts.set_token(token)
-        self._pro = ts.pro_api()
+        # 直接传参，避免 set_token 向用户主目录写入 tk.csv 凭据缓存。
+        self._pro = ts.pro_api(token)
 
     def get_daily_price(
         self, stock_code: str, start_date: date, end_date: date
     ) -> pd.DataFrame:
         try:
-            return self._pro.daily(
+            df = self._pro.daily(
                 ts_code=self._to_ts_code(stock_code),
                 start_date=start_date.strftime("%Y%m%d"),
                 end_date=end_date.strftime("%Y%m%d"),
             )
+            # 与 AKShare 保持一致：成交量为手，成交额统一人民币元。
+            df = df.rename(columns={"vol": "volume"}).copy()
+            if "amount" in df.columns:
+                df["amount"] = pd.to_numeric(df["amount"], errors="coerce") * 1000
+            return df
         except Exception as e:
             raise CollectorError(f"Tushare 行情采集失败 {stock_code}: {e}") from e
 

@@ -4,12 +4,12 @@ sources:
     enabled: true
     priority: 1
   tushare:
-    enabled: false   # 按接口权限决定是否启用
+    enabled: true    # 120 积分仅使用 daily；不调用 daily_basic / adj_factor
     priority: 2
 
 # 每类数据的默认数据源
 defaults:
-  daily_price: akshare
+  daily_price: tushare
   valuation: akshare
   financial_report: akshare
   dividend_history: akshare
