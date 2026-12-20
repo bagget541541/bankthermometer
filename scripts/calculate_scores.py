@@ -24,6 +24,7 @@ from bank_thermometer.repositories import connection  # noqa: E402
 from bank_thermometer.repositories.models import (  # noqa: E402
     BankIndicators,
     BankScore,
+    BankUniverse,
     DailyPrice,
     DividendHistory,
     FinancialReport,
@@ -85,8 +86,6 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
             break
 
     pb_pct = percentile_of(pb_values[:-1], current_pb) if current_pb is not None and pb_values else None
-
-    val_scores = {"PB_PERCENTILE_5Y": pb_percentile_score(pb_pct)}
 
     # 股息四项：TTM股息率 / 股息率分位 / 分红连续性 / 风险溢价
     # 连续性与溢价基于分红明细（含中期分红，按除权除息日归属）
@@ -220,6 +219,51 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
                 ):
                     profit_growth = float(latest_r.net_profit) / float(r.net_profit) - 1
                     break
+
+    # 阶段二新增：同业可比PB分位与PB-ROE估值安全边际
+    # 获取银行类型（股份制银行归一组，城商行/农商行归一组或同业对比）
+    target_bank = session.execute(
+        select(BankUniverse).where(BankUniverse.stock_code == stock_code)
+    ).scalar_one_or_none()
+    bank_type = target_bank.bank_type if target_bank else None
+
+    # 获取同类银行最新有效 PB 字典
+    peer_codes = session.execute(
+        select(BankUniverse.stock_code).where(
+            BankUniverse.is_active == True,  # noqa: E712
+            (BankUniverse.bank_type == bank_type) if bank_type in ("JOINT_STOCK", "CITY_COMMERCIAL") else True,
+        )
+    ).scalars().all()
+
+    peer_pbs = {}
+    for p_code in peer_codes:
+        p_val = session.execute(
+            select(Valuation.pb)
+            .where(Valuation.stock_code == p_code, Valuation.trade_date <= as_of, Valuation.pb.isnot(None))
+            .order_by(Valuation.trade_date.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if p_val is not None:
+            peer_pbs[p_code] = float(p_val)
+
+    # 1. 同业PB分位（越低越好，平滑映射）
+    peer_pb_pct = None
+    if current_pb is not None and len(peer_pbs) >= 2 and stock_code in peer_pbs:
+        peer_pb_pct = percentile_of(list(peer_pbs.values()), current_pb)
+
+    # 2. PB-ROE估值安全边际：基于合理ROE回报率折现的理论PB与实际PB偏离度
+    # 假设合理必要回报率 COE 为 10%，理论 PB = ROE / 0.10
+    # 安全边际 = (理论PB - 实际PB) / 理论PB（折价越多安全边际越高，得分越高）
+    pb_roe_margin = None
+    if current_pb is not None and roe is not None and roe > 0:
+        fair_pb = roe / 0.10
+        pb_roe_margin = (fair_pb - current_pb) / fair_pb
+
+    val_scores = {
+        "PB_PERCENTILE_5Y": pb_percentile_score(pb_pct),
+        "PB_INDUSTRY_PERCENTILE": pb_percentile_score(peer_pb_pct),
+        "PB_ROE_MARGIN": higher_better_score(pb_roe_margin, bad=-0.40, good=0.40),
+    }
     fund_scores = {
         "ROE": higher_better_score(roe, bad=0.03, good=0.15),
         "PROFIT_GROWTH": higher_better_score(profit_growth, bad=-0.05, good=0.15),
@@ -348,7 +392,9 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
         return (code, name, source, rule, raw, score, W.get(code, 0.0))
 
     trace = [
-        _t("PB_PERCENTILE_5Y", "PB五年历史分位", "百度估值", "分位越低得分越高（档位映射）", pb_pct, val_scores["PB_PERCENTILE_5Y"]),
+        _t("PB_PERCENTILE_5Y", "PB五年历史分位", "百度估值", "分位越低得分越高（平滑插值）", pb_pct, val_scores["PB_PERCENTILE_5Y"]),
+        _t("PB_INDUSTRY_PERCENTILE", "同业可比PB分位", "同业最新估值", "可比组内PB越低得分越高", peer_pb_pct, val_scores["PB_INDUSTRY_PERCENTILE"]),
+        _t("PB_ROE_MARGIN", "PB-ROE估值安全边际", "估值与ROE", "实际PB较理论PB折价越多得分越高", pb_roe_margin, val_scores["PB_ROE_MARGIN"]),
         _t("DIVIDEND_YIELD_TTM", "滚动股息率(TTM)", "分红明细+收盘价（自建）", "2%~6%线性，越高越好", current_dy, div_scores["DIVIDEND_YIELD_TTM"]),
         _t("DIVIDEND_YIELD_PERCENTILE_5Y", "股息率五年分位", "分红明细+收盘价（自建）", "分位越高得分越高", dy_pct, div_scores["DIVIDEND_YIELD_PERCENTILE_5Y"]),
         _t("DIVIDEND_CONTINUITY", "近5年分红稳定性", "分红明细（含中期）", "实施分红年份数/窗口年数", continuity, div_scores["DIVIDEND_CONTINUITY"]),

@@ -1,5 +1,5 @@
 # 评分参数（修改必须产生新 model_version）
-model_version: "1.1.0"
+model_version: "1.2.0"
 
 total_weights:
   valuation: 15

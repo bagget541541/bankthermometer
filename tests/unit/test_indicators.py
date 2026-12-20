@@ -10,7 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from bank_thermometer.indicators.asset_quality import NPLTrendIndicator
 from bank_thermometer.indicators.base import pct_change, percentile_of
-from bank_thermometer.indicators.valuation import PBPercentileIndicator
+from bank_thermometer.indicators.valuation import (
+    PBIndustryPercentileIndicator,
+    PBPercentileIndicator,
+    PBROEMarginIndicator,
+)
 
 
 class FakeRepo:
@@ -58,6 +62,34 @@ class TestPBPercentileIndicator:
         result = PBPercentileIndicator().calculate("600036", date(2026, 11, 27), repo)
         assert result["raw_value"] is None
         assert result["data_quality"] == "INVALID"
+
+
+class FakePeerRepo:
+    def __init__(self, pbs, roe=None):
+        self._pbs = pbs
+        self._roe = roe
+
+    def get_peer_latest_pbs(self, stock_code, as_of_date):
+        return self._pbs
+
+    def get_latest_pb(self, stock_code, as_of_date):
+        return self._pbs.get(stock_code)
+
+    def get_latest_roe(self, stock_code, as_of_date):
+        return self._roe
+
+
+class TestPBIndustryAndROEIndicators:
+    def test_peer_percentile(self):
+        repo = FakePeerRepo({"600036": 0.9, "601166": 0.5, "601998": 0.7})
+        res = PBIndustryPercentileIndicator().calculate("601998", date(2026, 12, 1), repo)
+        assert res["raw_value"] == pytest.approx(0.666667, rel=1e-4)
+
+    def test_roe_margin(self):
+        # roe=12% -> fair_pb = 1.2; actual pb=0.9 -> margin = (1.2 - 0.9) / 1.2 = 0.25
+        repo = FakePeerRepo({"600036": 0.9}, roe=0.12)
+        res = PBROEMarginIndicator().calculate("600036", date(2026, 12, 1), repo)
+        assert res["raw_value"] == pytest.approx(0.25)
 
 
 class TestNPLTrend:

@@ -1,6 +1,6 @@
 # 指标定义：五维评分的子指标与权重（配置驱动，calculate_scores.py 从此文件读取）
 #
-# 维度满分（模型版本 1.1.0）：估值 15 / 股息 20 / 基本面 28 / 资产质量 25 / 市场周期 12，合计 100。
+# 维度满分（模型版本 1.2.0）：估值 15 / 股息 20 / 基本面 28 / 资产质量 25 / 市场周期 12，合计 100。
 # 每个子指标得分 0~100，维度得分 = Σ(得分/100 × 权重)，维度内按有效权重重归一化。
 # 未接入的指标以 commented 形式保留设计意图，接入时取消注释即可。
 
@@ -11,9 +11,17 @@ dimensions:
     indicators:
       - code: PB_PERCENTILE_5Y
         name: PB五年历史分位
-        weight: 15
+        weight: 8
         direction: lower_better
-      # 阶段二接入：PB_INDUSTRY_PERCENTILE(7) PB_SAFETY_MARGIN(0)等
+      - code: PB_INDUSTRY_PERCENTILE
+        name: 同业可比PB分位
+        weight: 4
+        direction: lower_better
+      - code: PB_ROE_MARGIN
+        name: PB-ROE估值安全边际
+        weight: 3
+        direction: higher_better
+      # 未接入：PE_PERCENTILE_5Y(0)
 
   dividend:
     name: 股息吸引力
