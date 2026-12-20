@@ -22,8 +22,12 @@ from bank_thermometer.scoring.scorer import dimension_score, status_from_score, 
 
 class TestNormalizer:
     def test_pb_percentile_score_low_is_high(self):
-        assert pb_percentile_score(0.05) == 100.0
-        assert pb_percentile_score(0.85) == 20.0
+        # 0.05 分位在 [0.0, 100] 与 [0.10, 90] 之间插值 -> 95.0
+        assert pb_percentile_score(0.05) == pytest.approx(95.0)
+        # 0.85 分位在 [0.75, 50] 与 [0.90, 30] 之间插值 -> 36.6667
+        assert pb_percentile_score(0.85) == pytest.approx(36.666667, rel=1e-4)
+        assert pb_percentile_score(0.0) == 100.0
+        assert pb_percentile_score(1.0) == 15.0
         assert pb_percentile_score(None) is None
 
     def test_higher_better(self):

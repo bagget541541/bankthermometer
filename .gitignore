@@ -29,6 +29,5 @@ htmlcov/
 *.sqlite3
 logs/
 *.log
-
 # 数据导出
 data_export/

@@ -26,7 +26,10 @@ def score_from_thresholds(value: float | None, thresholds: list[list[float]]) ->
 def pb_percentile_score(pb_percentile: float | None) -> float | None:
     """PB历史分位 → 得分（分位越低得分越高）。
 
-    配置表按档位理解：[下限, 得分]，值落入 [下限, 下一档下限) 时取该档得分。
+    使用分段线性插值（score_from_thresholds）：
+    例如 [0.25, 75] 到 [0.75, 50]，在常态分位区间平滑过渡，
+    既保留高低估吸引力区分，又避免极端线性惩罚或阶梯跳跃。
+    None 返回 None。
     """
     table = load_scoring().get("pb_percentile_scoring", [])
     if pb_percentile is None:
@@ -35,11 +38,7 @@ def pb_percentile_score(pb_percentile: float | None) -> float | None:
     if not thresholds:
         # 配置期报错而非运行期 IndexError（补审 #38）
         raise ValueError("configs/scoring.yaml 中 pb_percentile_scoring 配置为空或缺失")
-    score = thresholds[0][1]
-    for lower, s in thresholds:
-        if pb_percentile >= lower:
-            score = s
-    return float(score)
+    return score_from_thresholds(pb_percentile, thresholds)
 
 
 def higher_better_score(value: float | None, bad: float, good: float) -> float | None:

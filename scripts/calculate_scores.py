@@ -36,6 +36,7 @@ from bank_thermometer.scoring.risk_engine import check_risk  # noqa: E402
 from bank_thermometer.scoring.normalizer import (
     higher_better_score,
     lower_better_score,
+    pb_percentile_score,
 )  # noqa: E402
 from bank_thermometer.scoring.scorer import (  # noqa: E402
     dimension_score,
@@ -85,7 +86,7 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
 
     pb_pct = percentile_of(pb_values[:-1], current_pb) if current_pb is not None and pb_values else None
 
-    val_scores = {"PB_PERCENTILE_5Y": (1 - pb_pct) * 100 if pb_pct is not None else None}
+    val_scores = {"PB_PERCENTILE_5Y": pb_percentile_score(pb_pct)}
 
     # 股息四项：TTM股息率 / 股息率分位 / 分红连续性 / 风险溢价
     # 连续性与溢价基于分红明细（含中期分红，按除权除息日归属）

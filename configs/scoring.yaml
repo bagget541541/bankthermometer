@@ -1,12 +1,12 @@
 # 评分参数（修改必须产生新 model_version）
-model_version: "1.0.0"
+model_version: "1.1.0"
 
 total_weights:
-  valuation: 25
+  valuation: 15
   dividend: 20
-  fundamental: 25
-  asset_quality: 20
-  market_cycle: 10
+  fundamental: 28
+  asset_quality: 25
+  market_cycle: 12
 
 # 综合得分 → 投资状态阈值（待回测验证的初始参数）
 thresholds:
@@ -29,11 +29,13 @@ risk:
   npl_high: 0.04         # 不良率高风险阈值
   core_tier1_low: 0.085  # 核心一级资本充足率监管红线附近
 
-# PB历史分位分段评分（分位下限 → 得分）
+# PB历史分位连续分段线性评分（分位 → 得分，两端封顶，中间线性插值）
+# 避免极端线性惩罚：[0.25, 0.75] 常态区间得分维持在 50~75 之间
 pb_percentile_scoring:
   - [0.0, 100]
-  - [0.1, 90]
-  - [0.2, 75]
-  - [0.4, 60]
-  - [0.6, 40]
-  - [0.8, 20]
+  - [0.10, 90]
+  - [0.25, 75]
+  - [0.50, 60]
+  - [0.75, 50]
+  - [0.90, 30]
+  - [1.0, 15]
