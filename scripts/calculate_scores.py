@@ -419,7 +419,11 @@ def calculate_for_stock(session, stock_code: str, as_of: date) -> dict | None:
     completeness_pct = 1.0 if npl is not None else 0.75
 
     # 建议引擎使用与评分一致的风险等级：DATA_INVALID → NO_RECOMMENDATION
-    signal = generate_signal(stock_code, as_of, total, risk_level)
+    quality_score = (fund_score or 0.0) + (aq_score or 0.0)
+    signal = generate_signal(
+        stock_code, as_of, total, risk_level,
+        quality_score=quality_score, valuation_score=val_score,
+    )
     return {
         "dimension": dimension,
         "total": total,

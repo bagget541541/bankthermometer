@@ -93,7 +93,7 @@ def main() -> None:
                         for d, p in zip(self._w.dates, self._w.prices)
                         if (lo is None or d >= lo) and (hi is None or d <= hi)
                     ]
-                    return _Sliced([p for _, p in out])
+                    return _Sliced([p for _, p in out], [d for d, _ in out])
                 return None
 
         class _Iloc:
@@ -119,11 +119,16 @@ def main() -> None:
             return len(self.dates) == 0
 
     class _Sliced:
-        def __init__(self, prices):
+        def __init__(self, prices, dates):
             self.prices = prices
+            self.index = dates
 
         def __len__(self):
             return len(self.prices)
+
+        @property
+        def empty(self):
+            return len(self.prices) == 0
 
         def __getitem__(self, idx):
             return self.prices[idx]

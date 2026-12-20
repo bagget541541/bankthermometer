@@ -48,11 +48,24 @@ def generate_signal(
     signal_date: date,
     total_score: float | None,
     risk_level: RiskLevel,
+    quality_score: float | None = None,
+    valuation_score: float | None = None,
 ) -> dict:
-    """生成完整投资建议：必须包含原因，不允许只返回动作标签。"""
+    """生成完整投资建议：必须包含原因，不允许只返回动作标签。
+
+    阶段三规则联动（规则C增强）：
+    若基本面+资产质量得分优异（quality_score >= 38分，即53分的70%以上），
+    即使仅因估值项得分偏低使得总分落在 WATCH(45~60)，也不判为弱势观察，
+    而是升级为 HOLD（持有观察/逢调整关注），避免对优质行盲目建议减仓或离场。
+    """
     action, status = action_for_score(total_score)
     reasons: list[str] = []
     risks: list[str] = []
+
+    # 规则C增强：基本面及资产质量极优时的估值容忍机制
+    if action == "WATCH" and quality_score is not None and quality_score >= 38.0:
+        action = "HOLD"
+        reasons.append(f"资产质量与基本面优异(质量分{quality_score:.1f}>=38)，对估值保持容忍，动作由WATCH调优为HOLD")
 
     action, override_reasons = apply_risk_override(action, risk_level)
     reasons.extend(override_reasons)
